@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+sqlalchemy
+alembic
+platformdirs  # diretório de dados do usuário por SO (storage/DB fora do cwd, ver app/config.py)
+mlx-whisper; sys_platform == "darwin" and platform_machine == "arm64"  # transcrição no Mac (Metal/ANE via MLX)
+faster-whisper; sys_platform != "darwin" or platform_machine != "arm64"  # transcrição no Windows/Linux/Intel Mac (CPU/CUDA)
+anthropic  # backend RANKER_BACKEND=api (ver app/pipeline/ranking/)
+librosa
+numpy
+sentence-transformers  # embeddings locais pra etapa de diversidade (app/pipeline/diversity.py)
+opencv-python-headless  # detecção de rosto (YuNet) + resize dos frames no corte vertical
+pillow  # desenho da legenda/título nos frames do corte vertical
