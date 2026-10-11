@@ -1,6 +1,7 @@
 import sys
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from platformdirs import user_data_dir
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,6 +23,12 @@ def _bundle_dir() -> Path:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    # Worker da fila de jobs (app/jobs). Desligado nos testes, que processam a fila
+    # de forma síncrona via app.jobs.worker.process_available.
+    jobs_worker_enabled: bool = True
+    # Roda `alembic upgrade head` na subida do app (dev e executável).
+    auto_migrate: bool = True
+
     # Database
     database_url: str = f"sqlite:///{_USER_DATA_DIR / 'betesda_clips.db'}"
 
@@ -30,6 +37,7 @@ class Settings(BaseSettings):
     videos_dir_name: str = "videos"
     audio_dir_name: str = "audio"
     transcripts_dir_name: str = "transcripts"
+    clips_dir_name: str = "clips"  # cache dos cortes renderizados
 
     # Whisper / transcription — via mlx-whisper (acelera com Metal/ANE em Apple Silicon,
     # sem suporte a CUDA/CPU-only como faster-whisper). Repos disponíveis em
@@ -59,6 +67,9 @@ class Settings(BaseSettings):
     preprocess_audio_enabled: bool = False
 
     # Scoring via `claude -p` (Claude Code CLI) — ver app/pipeline/claude_ranking.py.
+    # "cli" usa o login da assinatura Claude (sem crédito de API); "api" usa o SDK
+    # `anthropic` com ANTHROPIC_API_KEY — necessário em servidor/Docker.
+    ranker_backend: Literal["cli", "api"] = "cli"
     anthropic_model: str = "claude-sonnet-4-6"
     comparative_ranking_criteria_path: Path = _bundle_dir() / "prompts" / "comparative_ranking_criteria.md"
     claude_ranking_timeout_seconds: int = 240
@@ -99,6 +110,37 @@ class Settings(BaseSettings):
     # Etapa 6 — seleção final pelo Claude.
     final_clip_count: int = 5
 
+    # --- Exportação do corte (app/pipeline/render.py) ---
+    # Corte vertical 9:16 pronto para Reels/Shorts: reenquadramento seguindo o
+    # rosto (YuNet), legenda queimada palavra a palavra e título do Claude no início.
+    # Tudo desenhado em Python (OpenCV + Pillow) — o ffmpeg só decodifica/codifica,
+    # então não dependemos de libass/drawtext no build do ffmpeg do usuário.
+    vertical_width: int = 1080
+    vertical_height: int = 1920
+    render_fps: int = 30
+
+    face_model_path: Path = _bundle_dir() / "app" / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
+    face_sample_fps: float = 2.0  # amostras/segundo para detecção de rosto (o resto é interpolado)
+    face_min_score: float = 0.6
+    reframe_dead_zone: float = 0.06  # fração da largura: movimentos menores que isso não mexem a "câmera"
+    reframe_smoothing: float = 0.35  # EMA (0-1): menor = câmera mais lenta/suave
+
+    caption_font_path: Path = _bundle_dir() / "app" / "assets" / "fonts" / "Montserrat-Variable.ttf"
+    caption_font_weight: str = "ExtraBold"  # nome de variação da fonte variável
+    caption_font_scale: float = 0.075  # tamanho da fonte como fração da largura do vídeo
+    caption_max_words: int = 4
+    caption_max_chars: int = 24
+    caption_position: float = 0.70  # centro vertical da legenda, fração da altura
+    caption_uppercase: bool = True
+    caption_color: str = "#FFFFFF"
+    caption_highlight_color: str = "#FFD400"
+
+    title_enabled: bool = True
+    title_duration_seconds: float = 3.0
+
+    # Logo opcional (PNG com transparência) no canto superior direito do corte.
+    clip_logo_path: Path | None = None
+
     @property
     def videos_dir(self) -> Path:
         return self.storage_dir / self.videos_dir_name
@@ -111,8 +153,12 @@ class Settings(BaseSettings):
     def transcripts_dir(self) -> Path:
         return self.storage_dir / self.transcripts_dir_name
 
+    @property
+    def clips_dir(self) -> Path:
+        return self.storage_dir / self.clips_dir_name
+
     def ensure_storage_dirs(self) -> None:
-        for d in (self.videos_dir, self.audio_dir, self.transcripts_dir):
+        for d in (self.videos_dir, self.audio_dir, self.transcripts_dir, self.clips_dir):
             d.mkdir(parents=True, exist_ok=True)
 
 

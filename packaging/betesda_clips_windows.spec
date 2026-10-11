@@ -14,6 +14,8 @@ a = Analysis(
     datas=[
         (str(PROJECT_ROOT / "frontend"), "frontend"),
         (str(PROJECT_ROOT / "prompts"), "prompts"),
+        (str(PROJECT_ROOT / "alembic"), "alembic"),
+        (str(PROJECT_ROOT / "app" / "assets"), "app/assets"),
     ],
     hiddenimports=[
         "uvicorn.logging",
@@ -24,6 +26,10 @@ a = Analysis(
         "faster_whisper",
         "ctranslate2",
         "sentence_transformers",
+        "cv2",
+        "PIL",
+        "alembic",
+        "logging.config",
     ],
     hookspath=[],
     runtime_hooks=[],

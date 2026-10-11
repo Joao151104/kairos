@@ -14,8 +14,8 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.logging_config import log_duration
 from app.models.video import Video, VideoStatus
+from app.pipeline.metrics import track_step
 
 logger = logging.getLogger(__name__)
 
@@ -123,8 +123,8 @@ def preprocess_audio(
 def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
     """Orquestra: extração de áudio -> pré-processamento -> transcrição.
 
-    Chamada como BackgroundTask a partir de POST /videos. Qualquer exceção em
-    qualquer etapa marca o vídeo como `failed` com o erro salvo, sem derrubar a API.
+    Roda como job da fila (app/jobs). Qualquer exceção em qualquer etapa marca
+    o vídeo como `failed` com o erro salvo e é repassada para o job.
     """
     from app.config import get_settings
     from app.pipeline.transcribe import run_transcription
@@ -136,7 +136,7 @@ def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
         return
 
     try:
-        with log_duration(logger, "probe_metadata", video_id=str(video_id)):
+        with track_step(video, "probe_metadata", logger):
             metadata = probe_video_metadata(Path(video.file_path))
         video.duration_seconds = metadata.duration_seconds
         video.width = metadata.width
@@ -147,7 +147,7 @@ def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
 
         raw_audio_path = settings.audio_dir / f"{video_id}.raw.wav"
 
-        with log_duration(logger, "extract_audio", video_id=str(video_id)):
+        with track_step(video, "extract_audio", logger):
             extract_audio(Path(video.file_path), raw_audio_path)
 
         # Ver Settings.preprocess_audio_enabled: desligado por padrão porque, em
@@ -156,7 +156,7 @@ def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
         audio_for_transcription = raw_audio_path
         if settings.preprocess_audio_enabled:
             preprocessed_audio_path = settings.audio_dir / f"{video_id}.wav"
-            with log_duration(logger, "preprocess_audio", video_id=str(video_id)):
+            with track_step(video, "preprocess_audio", logger):
                 preprocess_audio(raw_audio_path, preprocessed_audio_path)
             audio_for_transcription = preprocessed_audio_path
 
@@ -172,3 +172,4 @@ def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
         video.status = VideoStatus.FAILED
         video.error_message = str(exc)[:4000]
         db.commit()
+        raise  # o job (app/jobs) registra a falha também

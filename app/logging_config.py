@@ -56,17 +56,25 @@ def setup_logging(level: int = logging.INFO) -> None:
     root.setLevel(level)
 
 
+class Timing:
+    """Preenchido por log_duration ao final do bloco (ms=None se ainda rodando ou falhou)."""
+
+    ms: float | None = None
+
+
 @contextmanager
 def log_duration(logger: logging.Logger, step: str, **extra):
-    """Loga início/fim de uma etapa do pipeline com duração em ms, para achar gargalos."""
+    """Loga início/fim de uma etapa do pipeline com duração em ms, para achar
+    gargalos. Devolve um `Timing` com a duração depois que o bloco termina."""
+    timing = Timing()
     start = time.perf_counter()
     logger.info(f"{step}_started", extra={"step": step, **extra})
     try:
-        yield
+        yield timing
     except Exception:
         elapsed_ms = (time.perf_counter() - start) * 1000
         logger.exception(f"{step}_failed", extra={"step": step, "duration_ms": round(elapsed_ms, 1), **extra})
         raise
     else:
-        elapsed_ms = (time.perf_counter() - start) * 1000
-        logger.info(f"{step}_finished", extra={"step": step, "duration_ms": round(elapsed_ms, 1), **extra})
+        timing.ms = round((time.perf_counter() - start) * 1000, 1)
+        logger.info(f"{step}_finished", extra={"step": step, "duration_ms": timing.ms, **extra})

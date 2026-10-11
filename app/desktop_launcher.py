@@ -1,5 +1,5 @@
 """Ponto de entrada do executável empacotado (PyInstaller) — sobe o backend
-localmente, abre o navegador e cria o schema do banco na primeira execução.
+localmente, abre o navegador e aplica as migrations do banco.
 Mesmo código pra macOS e Windows; ver packaging/ e scripts/build_*.
 """
 
@@ -12,9 +12,8 @@ import webbrowser
 import uvicorn
 
 from app.claude_cli_setup import ensure_claude_cli_ready
-from app.database import Base, engine
 from app.logging_config import setup_logging
-from app.models import video as _video  # noqa: F401 — registra Video em Base.metadata antes do create_all
+from app.migrations import upgrade_database
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +34,9 @@ def main() -> None:
         input("Pressione Enter para sair...")
         return
 
-    # Fluxo do executável empacotado: cria o schema direto do metadata (sem
-    # Alembic) já que é sempre um SQLite novo, de único usuário. Alembic
-    # continua sendo usado no fluxo de desenvolvimento do repo (ver alembic/).
-    Base.metadata.create_all(engine)
+    # Mesmo caminho do dev: migrations do Alembic. Bancos de versões antigas
+    # (criados com create_all) são reconhecidos e atualizados — ver app/migrations.py.
+    upgrade_database()
 
     from app.main import app  # import tardio: só depois do schema existir
 

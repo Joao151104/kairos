@@ -24,3 +24,4 @@ class VideoOut(BaseModel):
 class VideoDetailOut(VideoOut):
     transcript_preview: str | None = None
     selection_funnel: dict | None = None
+    pipeline_metrics: dict | None = None

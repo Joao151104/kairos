@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 if TYPE_CHECKING:
+    from app.models.job import Job
     from app.models.segment import Segment
     from app.models.transcript import Transcript
 
@@ -48,9 +49,14 @@ class Video(Base):
     #  sentToClaude, finalClips}. Preenchido ao final de score_and_rank_video.
     selection_funnel: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
+    # Duração de cada etapa (ms) e uso/custo do LLM — ver app/pipeline/metrics.py.
+    # {"steps": {"transcribe_audio": 812345.2, ...}, "llm": {"cost_usd": 0.03, ...}}
+    pipeline_metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     transcript: Mapped["Transcript | None"] = relationship(
         back_populates="video", uselist=False, cascade="all, delete-orphan"
     )
     segments: Mapped[list["Segment"]] = relationship(back_populates="video", cascade="all, delete-orphan")
+    jobs: Mapped[list["Job"]] = relationship(back_populates="video", cascade="all, delete-orphan")

@@ -22,9 +22,9 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.logging_config import log_duration
 from app.models.transcript import Transcript
 from app.models.video import Video, VideoStatus
+from app.pipeline.metrics import track_step
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +246,7 @@ def run_transcription(video_id: uuid.UUID, audio_path: Path, db: Session) -> Non
         video.transcription_progress = fraction
         db.commit()
 
-    with log_duration(logger, "transcribe_audio", video_id=str(video_id)):
+    with track_step(video, "transcribe_audio", logger):
         raw_result = transcribe_audio(audio_path, on_progress=_on_progress)
 
     save_transcript_json(video_id, raw_result)

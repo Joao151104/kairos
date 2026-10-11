@@ -24,7 +24,6 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.logging_config import log_duration
 from app.models.segment import Segment, SegmentStatus
 from app.models.transcript import Transcript
 from app.models.video import Video
@@ -32,6 +31,7 @@ from app.pipeline.basic_filters import apply_basic_filters
 from app.pipeline.claude_ranking import rank_candidates_with_claude
 from app.pipeline.diversity import select_diverse
 from app.pipeline.local_scoring import compute_local_score, dedup_by_overlap
+from app.pipeline.metrics import record_llm_usage, track_step
 from app.pipeline.score_audio import score_segment_audio
 
 logger = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     audio_path = Path(video.audio_path) if video.audio_path else None
 
     # --- Etapa 2: filtros básicos locais (300 -> ~150) ---
-    with log_duration(logger, "basic_filters", video_id=str(video_id), segment_count=total_segments):
+    with track_step(video, "basic_filters", logger, segment_count=total_segments):
         survivors, rejected = apply_basic_filters(
             pending,
             transcript_words=transcript_words,
@@ -135,7 +135,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     after_basic_filters = len(survivors)
 
     # --- Etapa 3: local scoring (~150 -> ~60), com dedup de sobreposição de tempo ---
-    with log_duration(logger, "local_scoring", video_id=str(video_id), segment_count=after_basic_filters):
+    with track_step(video, "local_scoring", logger, segment_count=after_basic_filters):
         _compute_local_scores(survivors, transcript_words=transcript_words, audio_path=audio_path, settings=settings)
 
     survivors.sort(key=lambda s: s.local_score or 0.0, reverse=True)
@@ -149,7 +149,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     after_local_scoring = len(local_scored)
 
     # --- Etapa 4: diversidade via embeddings + MMR (~60 -> ~30) ---
-    with log_duration(logger, "diversity_selection", video_id=str(video_id), segment_count=after_local_scoring):
+    with track_step(video, "diversity_selection", logger, segment_count=after_local_scoring):
         diverse, redundant_rejected = select_diverse(
             local_scored,
             model_name=settings.embedding_model,
@@ -170,12 +170,15 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     ]
 
     final_clips = 0
-    with log_duration(logger, "claude_ranking", video_id=str(video_id), candidate_count=len(candidate_payloads)):
-        result = (
+    with track_step(video, "claude_ranking", logger, candidate_count=len(candidate_payloads)):
+        outcome = (
             rank_candidates_with_claude(candidate_payloads, final_clip_count=settings.final_clip_count)
             if candidate_payloads
             else None
         )
+    result = outcome.result if outcome else None
+    if outcome is not None:
+        record_llm_usage(video, outcome.usage)
 
     if result is None:
         if diverse:

@@ -9,9 +9,9 @@ import uuid
 
 from sqlalchemy.orm import Session
 
-from app.logging_config import log_duration
 from app.models.segment import Segment
 from app.models.transcript import Transcript
+from app.pipeline.metrics import track_step
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ def run_segmentation(video_id: uuid.UUID, db: Session) -> list[Segment]:
     if transcript is None:
         raise ValueError(f"Nenhuma transcrição encontrada para o vídeo {video_id}")
 
-    with log_duration(logger, "generate_candidate_windows", video_id=str(video_id)):
+    with track_step(transcript.video, "generate_candidate_windows", logger):
         candidates = generate_candidate_windows(transcript.words)
 
     # Regera do zero: remove candidatos anteriores pendentes de segmentações anteriores.
