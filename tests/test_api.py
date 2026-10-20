@@ -240,14 +240,14 @@ def test_funnel_groups_rejection_reasons_and_lists_selected(client, transcribed_
     seg.status = SegmentStatus.SELECTED
     seg.claude_rank = 1
     seg.claude_title = "Fiel"
-    for reason in ["low_local_score", "low_local_score", "duration_out_of_bounds"]:
+    for reason in ["redundant_with:a", "redundant_with:b", "duration_out_of_bounds"]:
         db.add(Segment(video_id=transcribed_video.id, start_time=0, end_time=1, text="x", rejection_reason=reason))
     transcribed_video.selection_funnel = {"totalSegments": 4, "finalClips": 1}
     transcribed_video.pipeline_metrics = {"steps": {"basic_filters": 12.5}, "llm": {"cost_usd": 0.02}}
     db.commit()
 
     body = client.get(f"/videos/{transcribed_video.id}/funnel").json()
-    assert body["rejection_reasons"] == {"low_local_score": 2, "duration_out_of_bounds": 1}
+    assert body["rejection_reasons"] == {"redundant_with": 2, "duration_out_of_bounds": 1}
     assert [s["claude_title"] for s in body["selected"]] == ["Fiel"]
     assert body["metrics"]["llm"]["cost_usd"] == 0.02
     assert body["funnel"]["finalClips"] == 1

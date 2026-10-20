@@ -1,4 +1,5 @@
 import uuid
+from collections import Counter
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
@@ -168,12 +169,17 @@ def get_funnel(video: Video = Depends(get_video_or_404), db: Session = Depends(g
     """Tudo que a tela "Como os cortes foram escolhidos" precisa: contagens por
     etapa, por que os segmentos foram descartados, tempos/custo e o detalhe
     dos cortes finais."""
-    reasons = dict(
+    # Alguns motivos carregam o id do segmento "vencedor" (ex.: redundant_with:<uuid>):
+    # agrupa pelo prefixo.
+    reasons: Counter[str] = Counter()
+    rows = (
         db.query(Segment.rejection_reason, func.count())
         .filter(Segment.video_id == video.id, Segment.rejection_reason.is_not(None))
         .group_by(Segment.rejection_reason)
         .all()
     )
+    for reason, count in rows:
+        reasons[reason.split(":", 1)[0]] += count
     selected = (
         db.query(Segment)
         .filter(Segment.video_id == video.id, Segment.status == SegmentStatus.SELECTED)
@@ -182,7 +188,7 @@ def get_funnel(video: Video = Depends(get_video_or_404), db: Session = Depends(g
     )
     return {
         "funnel": video.selection_funnel,
-        "rejection_reasons": dict(sorted(reasons.items(), key=lambda item: -item[1])),
+        "rejection_reasons": dict(reasons.most_common()),
         "metrics": video.pipeline_metrics,
         "duration_seconds": video.duration_seconds,
         "selected": [SegmentOut.model_validate(s) for s in selected],

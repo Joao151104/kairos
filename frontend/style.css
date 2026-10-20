@@ -951,3 +951,178 @@ button:disabled {
   margin-top: 10px;
   opacity: 0.75;
 }
+
+/* ---------- Render dos cortes ---------- */
+
+.dl-menu .dl-render {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-secondary);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dl-menu .dl-render:hover {
+  background: var(--bg-elevated);
+  color: var(--accent);
+}
+
+.render-status:empty {
+  display: none;
+}
+
+.render-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.render-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.render-row.is-done {
+  color: var(--good);
+  font-weight: 600;
+}
+
+.render-row.is-done a {
+  color: var(--accent);
+}
+
+.render-row.is-failed {
+  color: var(--bad);
+}
+
+.render-track {
+  flex: 1 1 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.render-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+/* ---------- Como os cortes foram escolhidos ---------- */
+
+.funnel-details {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.funnel-details > summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.insight {
+  margin-top: 16px;
+}
+
+.insight h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.insight-headline {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.insight-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 38%) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.bar-label {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.bar-value {
+  min-width: 56px;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pick {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+.pick > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pick-rank {
+  color: var(--accent);
+  margin-right: 4px;
+}
+
+.pick-time {
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.pick .bar-list {
+  margin-top: 8px;
+}

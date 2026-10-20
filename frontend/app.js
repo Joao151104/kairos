@@ -7,6 +7,50 @@ const state = {
   pollTimers: {}, // videoId -> intervalId (status or segments polling)
   scoringTriggered: new Set(), // videoId -> scoring já foi disparado (evita mostrar o stepper antes da hora)
   expandedNudge: new Set(), // segmentId -> painel de ajuste de tempo aberto (sobrevive a re-renders da lista)
+  renderJobs: {}, // `${segmentId}:${variant}` -> último job de render (atualizado via SSE)
+  autoDownload: new Set(), // jobIds pedidos nesta sessão: baixa sozinho quando terminar
+  events: null, // EventSource do vídeo selecionado
+  eventsVideoId: null,
+  system: { native_picker: true },
+};
+
+// Variantes de exportação oferecidas no menu "Baixar" de cada corte.
+const RENDER_VARIANTS = {
+  reels: { label: "Reels 9:16 legendado", body: { layout: "vertical", subtitles: "burned", title: true } },
+  original_subs: { label: "Original legendado", body: { layout: "original", subtitles: "burned", title: false } },
+};
+
+const REJECTION_REASON_LABEL = {
+  duration_out_of_bounds: "Duração fora do intervalo",
+  low_speech_density: "Pouca fala / muito silêncio",
+  generic_opening_only: "Só saudação/abertura genérica",
+  overlaps_higher_scored: "Sobrepõe um trecho melhor",
+  low_local_score: "Score local baixo",
+  redundant_with: "Conteúdo repetido (embeddings)",
+  not_selected_by_claude: "Não escolhido pelo Claude",
+};
+
+const STEP_LABEL = {
+  probe_metadata: "Leitura do vídeo",
+  extract_audio: "Extração de áudio",
+  preprocess_audio: "Pré-processamento",
+  transcribe_audio: "Transcrição (Whisper)",
+  generate_candidate_windows: "Segmentação",
+  basic_filters: "Filtros básicos",
+  local_scoring: "Scoring local",
+  diversity_selection: "Diversidade (embeddings)",
+  claude_ranking: "Ranking com Claude",
+};
+
+const BREAKDOWN_LABEL = {
+  hook_score: "Gancho",
+  completeness_score: "Completude",
+  density_score: "Densidade",
+  structure_score: "Estrutura",
+  keyword_score: "Palavras-chave",
+  question_score: "Pergunta",
+  duration_score: "Duração",
+  audio_score: "Energia do áudio",
 };
 
 // O scoring só "começou de fato" quando pelo menos um segmento já saiu de
@@ -209,7 +253,8 @@ async function pollVideoStatus(videoId) {
       clearInterval(state.pollTimers[`status:${videoId}`]);
       delete state.pollTimers[`status:${videoId}`];
     }
-    if (videoId === state.selectedId) renderDetail(video);
+    // Com o SSE conectado, quem atualiza o detalhe do vídeo selecionado é ele.
+    if (videoId === state.selectedId && !state.sseHealthy) renderDetail(video);
   } catch (err) {
     console.error("Erro ao consultar status do vídeo", err);
   }
@@ -220,6 +265,7 @@ async function pollVideoStatus(videoId) {
 async function selectVideo(videoId) {
   state.selectedId = videoId;
   renderVideoList();
+  connectEvents(videoId);
   try {
     const [video, segments] = await Promise.all([
       apiFetch(`/videos/${videoId}`),
@@ -332,11 +378,13 @@ async function renderDetail(video, preloadedSegments = null) {
         }
 
         ${video.selection_funnel ? renderFunnel(video.selection_funnel) : ""}
+        ${video.selection_funnel ? `<div id="funnel-details"></div>` : ""}
       </div>
     </div>
   `;
 
   setupPlayerPoster();
+  if (video.selection_funnel) loadFunnelDetails(video.id);
 
   if (canSegment) {
     document.getElementById("btn-segment").addEventListener("click", () => triggerSegment(video.id));
@@ -541,7 +589,13 @@ function segmentCardHtml(seg, { showDownloads = false } = {}) {
     ? `<div class="dl-menu-wrap">
          <button type="button" class="dl-btn dl-menu-toggle" data-id="${seg.id}">Baixar</button>
          <div class="dl-menu" id="dl-menu-${seg.id}" hidden>
-           <a href="${clipUrl}" download title="Baixar o trecho cortado em .mp4">Vídeo (.mp4)</a>
+           ${Object.entries(RENDER_VARIANTS)
+             .map(
+               ([variant, v]) =>
+                 `<button type="button" class="dl-render" data-id="${seg.id}" data-variant="${variant}">${escapeHtml(v.label)}</button>`
+             )
+             .join("")}
+           <a href="${clipUrl}" download title="Corte rápido, sem legenda — para editar em outro programa">Original sem legenda (.mp4)</a>
            <a href="${subtitleUrl}" download title="Baixar a legenda .srt alinhada ao trecho">Legenda (.srt)</a>
          </div>
        </div>`
@@ -571,6 +625,7 @@ function segmentCardHtml(seg, { showDownloads = false } = {}) {
       ${chips}
       ${justification}
       ${rejection}
+      <div class="render-status" id="render-status-${seg.id}">${renderStatusHtml(seg.id)}</div>
       <div class="segment-footer">
         ${badge("segment", seg.status)}
         <button class="nudge-toggle-btn ${state.expandedNudge.has(seg.id) ? "is-active" : ""}" data-id="${seg.id}">Ajustar tempo</button>
@@ -628,6 +683,12 @@ function attachSegmentCardListeners(root) {
       btn.classList.toggle("is-active", willShow);
       if (willShow) state.expandedNudge.add(segId);
       else state.expandedNudge.delete(segId);
+    });
+  });
+  root.querySelectorAll(".dl-render").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeAllDownloadMenus();
+      requestRender(btn.dataset.id, btn.dataset.variant);
     });
   });
   root.querySelectorAll(".dl-menu-toggle").forEach((btn) => {
@@ -737,6 +798,246 @@ function previewSegment(segmentId) {
   player.currentTime = seg.start_time;
   player.play();
   player.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// ---------- Renderização dos cortes (jobs) ----------
+
+function variantOfJob(job) {
+  const entry = Object.entries(RENDER_VARIANTS).find(
+    ([, v]) => v.body.layout === job.params.layout && v.body.subtitles === job.params.subtitles
+  );
+  return entry ? entry[0] : null;
+}
+
+function renderStatusHtml(segmentId) {
+  const seg = state.segments.find((s) => s.id === segmentId);
+  return Object.entries(RENDER_VARIANTS)
+    .map(([variant, v]) => {
+      const job = state.renderJobs[`${segmentId}:${variant}`];
+      if (!job) return "";
+      // Job de um recorte antigo (antes de um ajuste de tempo) não vale mais.
+      if (seg && (job.params.start_time !== seg.start_time || job.params.end_time !== seg.end_time)) return "";
+      if (job.status === "queued") {
+        return `<div class="render-row"><span class="spinner"></span> ${escapeHtml(v.label)}: na fila…</div>`;
+      }
+      if (job.status === "running") {
+        const pct = Math.round((job.progress ?? 0) * 100);
+        return `<div class="render-row">
+            <span>${escapeHtml(v.label)}: renderizando ${pct}%</span>
+            <div class="render-track"><div class="render-fill" style="width:${pct}%"></div></div>
+          </div>`;
+      }
+      if (job.status === "succeeded") {
+        return `<div class="render-row is-done">✓ ${escapeHtml(v.label)} pronto —
+            <a href="${job.download_url}" download>baixar</a></div>`;
+      }
+      return `<div class="render-row is-failed">Falha em ${escapeHtml(v.label)}: ${escapeHtml(job.error || "erro desconhecido")}</div>`;
+    })
+    .join("");
+}
+
+function refreshRenderStatus(segmentId) {
+  const el = document.getElementById(`render-status-${segmentId}`);
+  if (el) el.innerHTML = renderStatusHtml(segmentId);
+}
+
+function triggerDownload(url) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function applyJobUpdate(job) {
+  if (job.type !== "render_clip" || !job.segment_id) return;
+  const variant = variantOfJob(job);
+  if (!variant) return;
+  const key = `${job.segment_id}:${variant}`;
+  const current = state.renderJobs[key];
+  if (current && current.id !== job.id && current.created_at > job.created_at) return; // já temos um mais novo
+  state.renderJobs[key] = job;
+  if (job.status === "succeeded" && state.autoDownload.has(job.id)) {
+    state.autoDownload.delete(job.id);
+    triggerDownload(job.download_url);
+  }
+  if (job.status === "failed") state.autoDownload.delete(job.id);
+  refreshRenderStatus(job.segment_id);
+}
+
+async function requestRender(segmentId, variant) {
+  const seg = state.segments.find((s) => s.id === segmentId);
+  if (!seg) return;
+  showActionError("");
+  try {
+    const job = await apiFetch(`/videos/${seg.video_id}/segments/${seg.id}/renders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(RENDER_VARIANTS[variant].body),
+    });
+    state.autoDownload.add(job.id);
+    applyJobUpdate(job);
+    if (!state.sseHealthy) pollJobUntilDone(job.id);
+  } catch (err) {
+    showActionError(`Não foi possível iniciar a renderização: ${err.message}`);
+  }
+}
+
+// Fallback quando o SSE não está conectado (ex.: proxy que bufferiza a resposta).
+async function pollJobUntilDone(jobId) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const job = await apiFetch(`/jobs/${jobId}`);
+      applyJobUpdate(job);
+      if (job.status === "succeeded" || job.status === "failed") return;
+    } catch {
+      return;
+    }
+  }
+}
+
+// ---------- Eventos em tempo real (SSE) ----------
+
+function connectEvents(videoId) {
+  if (state.events && state.eventsVideoId === videoId) return;
+  if (state.events) state.events.close();
+  if (!window.EventSource) return;
+
+  const source = new EventSource(`/videos/${videoId}/events`);
+  state.events = source;
+  state.eventsVideoId = videoId;
+  state.lastEventVideo = null;
+
+  source.onopen = () => {
+    state.sseHealthy = true;
+  };
+  source.onerror = () => {
+    state.sseHealthy = false; // o navegador reconecta sozinho
+  };
+  source.addEventListener("deleted", () => source.close());
+  source.addEventListener("snapshot", (e) => {
+    const { video, jobs } = JSON.parse(e.data);
+    [...jobs].reverse().forEach(applyJobUpdate); // do mais antigo pro mais novo
+
+    const idx = state.videos.findIndex((v) => v.id === video.id);
+    if (idx >= 0) state.videos[idx] = { ...state.videos[idx], ...video };
+    renderVideoList();
+
+    const prev = state.lastEventVideo;
+    state.lastEventVideo = video;
+    if (video.id !== state.selectedId || prev === null) return;
+    const changed =
+      prev.status !== video.status ||
+      (video.status === "transcribing" && prev.transcription_progress !== video.transcription_progress);
+    if (changed) {
+      apiFetch(`/videos/${video.id}`).then((detail) => renderDetail(detail)).catch(() => {});
+    }
+  });
+}
+
+// ---------- "Como os cortes foram escolhidos" ----------
+
+function formatDuration(ms) {
+  if (ms === null || ms === undefined) return "—";
+  const s = ms / 1000;
+  if (s < 1) return `${Math.round(ms)} ms`;
+  if (s < 60) return `${s.toFixed(1)} s`;
+  const m = Math.floor(s / 60);
+  return `${m} min ${Math.round(s % 60)} s`;
+}
+
+function barList(rows, { format = (v) => v } = {}) {
+  const max = Math.max(...rows.map((r) => r.value), 0) || 1;
+  return `<div class="bar-list">
+    ${rows
+      .map(
+        (r) => `<div class="bar-row">
+          <span class="bar-label">${escapeHtml(r.label)}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${(r.value / max) * 100}%"></div></div>
+          <span class="bar-value">${escapeHtml(format(r.value))}</span>
+        </div>`
+      )
+      .join("")}
+  </div>`;
+}
+
+function renderFunnelDetails(data) {
+  const parts = [];
+  const steps = data.metrics?.steps || {};
+  const stepRows = Object.entries(steps)
+    .filter(([, ms]) => ms !== null)
+    .map(([key, ms]) => ({ label: STEP_LABEL[key] || key, value: ms }));
+  const llm = data.metrics?.llm;
+
+  if (stepRows.length > 0) {
+    const totalMs = stepRows.reduce((acc, r) => acc + r.value, 0);
+    const ratio = data.duration_seconds ? (data.duration_seconds * 1000) / totalMs : null;
+    parts.push(`
+      <div class="insight">
+        <h4>Tempo de processamento</h4>
+        <p class="insight-headline">
+          ${data.duration_seconds ? `${formatTime(data.duration_seconds)} de vídeo processados em ` : ""}<strong>${formatDuration(totalMs)}</strong>
+          ${ratio && ratio > 1 ? `<span class="insight-sub">(${ratio.toFixed(1)}× mais rápido que o tempo real)</span>` : ""}
+        </p>
+        ${barList(stepRows, { format: formatDuration })}
+      </div>`);
+  }
+
+  if (llm) {
+    const cost = llm.cost_usd !== null && llm.cost_usd !== undefined ? `US$ ${Number(llm.cost_usd).toFixed(4)}` : "—";
+    const tokens = llm.input_tokens ? `${llm.input_tokens.toLocaleString("pt-BR")} → ${(llm.output_tokens ?? 0).toLocaleString("pt-BR")} tokens` : "";
+    parts.push(`
+      <div class="insight">
+        <h4>Decisão final (Claude)</h4>
+        <p class="insight-headline"><strong>1 chamada</strong> comparando ${data.funnel?.sentToClaude ?? "?"} candidatos · custo ${escapeHtml(cost)}</p>
+        <p class="insight-sub">${escapeHtml(llm.model || "")} via ${llm.backend === "api" ? "API" : "Claude Code CLI"}${tokens ? ` · ${escapeHtml(tokens)}` : ""}</p>
+      </div>`);
+  }
+
+  const reasonRows = Object.entries(data.rejection_reasons || {}).map(([key, count]) => ({
+    label: REJECTION_REASON_LABEL[key] || key,
+    value: count,
+  }));
+  if (reasonRows.length > 0) {
+    parts.push(`<div class="insight"><h4>Por que os outros trechos saíram</h4>${barList(reasonRows)}</div>`);
+  }
+
+  if ((data.selected || []).length > 0) {
+    parts.push(`
+      <div class="insight">
+        <h4>${data.selected.length === 1 ? "O corte escolhido" : `Os ${data.selected.length} cortes escolhidos`}</h4>
+        ${data.selected
+          .map((s) => {
+            const breakdown = Object.entries(s.local_score_breakdown || {})
+              .filter(([k]) => k in BREAKDOWN_LABEL)
+              .map(([k, v]) => ({ label: BREAKDOWN_LABEL[k], value: Number(v) || 0 }));
+            return `<details class="pick">
+              <summary><span class="pick-rank">#${s.claude_rank ?? "?"}</span> ${escapeHtml(s.claude_title || formatTime(s.start_time))}
+                <span class="pick-time">${formatTime(s.start_time)}–${formatTime(s.end_time)}</span></summary>
+              ${s.claude_reason ? `<p class="segment-justification">"${escapeHtml(s.claude_reason)}"</p>` : ""}
+              ${breakdown.length ? barList(breakdown, { format: (v) => v.toFixed(2) }) : ""}
+            </details>`;
+          })
+          .join("")}
+      </div>`);
+  }
+
+  return parts.length
+    ? `<details class="funnel-details" open><summary>Como os cortes foram escolhidos</summary>${parts.join("")}</details>`
+    : "";
+}
+
+async function loadFunnelDetails(videoId) {
+  const el = document.getElementById("funnel-details");
+  if (!el) return;
+  try {
+    const data = await apiFetch(`/videos/${videoId}/funnel`);
+    if (videoId === state.selectedId) el.innerHTML = renderFunnelDetails(data);
+  } catch (err) {
+    console.warn("Não foi possível carregar o detalhe do funil", err);
+  }
 }
 
 // ---------- Ações ----------
@@ -868,8 +1169,69 @@ async function pickVideo() {
   }
 }
 
-pickBtn.addEventListener("click", pickVideo);
+// ---------- Upload pelo navegador (Windows/Linux/Docker, sem Finder) ----------
+
+const uploadInput = document.createElement("input");
+uploadInput.type = "file";
+uploadInput.accept = ".mp4,.mov,video/mp4,video/quicktime";
+uploadInput.hidden = true;
+document.body.appendChild(uploadInput);
+
+function uploadVideo(file) {
+  pickBtn.disabled = true;
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", `${API}/videos`);
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) pickLabel.textContent = `Enviando… ${Math.round((e.loaded / e.total) * 100)}%`;
+  };
+  xhr.onload = async () => {
+    pickBtn.disabled = false;
+    pickLabel.textContent = "Enviar vídeo…";
+    let body = null;
+    try {
+      body = JSON.parse(xhr.responseText);
+    } catch {
+      /* corpo vazio */
+    }
+    if (xhr.status !== 201) {
+      alert(`Não foi possível enviar o vídeo: ${body?.detail || xhr.statusText}`);
+      return;
+    }
+    state.videos.unshift(body);
+    await selectVideo(body.id);
+    ensurePollingForVideos(state.videos);
+  };
+  xhr.onerror = () => {
+    pickBtn.disabled = false;
+    pickLabel.textContent = "Enviar vídeo…";
+    alert("Falha de rede ao enviar o vídeo");
+  };
+  const form = new FormData();
+  form.append("file", file);
+  xhr.send(form);
+}
+
+uploadInput.addEventListener("change", () => {
+  if (uploadInput.files.length > 0) uploadVideo(uploadInput.files[0]);
+  uploadInput.value = "";
+});
+
+pickBtn.addEventListener("click", () => {
+  if (state.system.native_picker) pickVideo();
+  else uploadInput.click();
+});
 
 // ---------- Boot ----------
+
+apiFetch("/system")
+  .then((system) => {
+    state.system = system;
+    if (!system.native_picker) {
+      pickLabel.textContent = "Enviar vídeo…";
+      const hint = document.querySelector(".pick-hint");
+      if (hint) hint.textContent = "Envie um .mp4 ou .mov do culto — o arquivo é copiado para a pasta do app.";
+    }
+  })
+  .catch(() => {});
 
 loadVideos();
