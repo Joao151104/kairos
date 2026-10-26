@@ -1,0 +1,11 @@
+[
+  {
+    "video_id": "00000000-0000-0000-0000-000000000000",
+    "label": "Culto de domingo (exemplo)",
+    "human_clips": [
+      {"start": 812.0, "end": 870.5},
+      {"start": 1934.0, "end": 1990.0},
+      {"start": 2410.5, "end": 2468.0}
+    ]
+  }
+]

@@ -5,6 +5,18 @@ priorizando **impacto visual** primeiro e **robustez de engenharia** depois.
 
 Cada fase termina num estado "postável" — dá para parar em qualquer uma e publicar.
 
+## Status (03/12/2026)
+
+| Fase | Status | Observações |
+|---|---|---|
+| 0 | ✅ feito | |
+| 1 | ✅ feito | Rosto via YuNet/OpenCV (não MediaPipe: pesado demais para o PyInstaller). Legenda/título desenhados em Python porque o ffmpeg do Homebrew não tem libass/drawtext. |
+| 2 | ✅ feito | |
+| 3 | ✅ feito | 3.1 (fila) foi adiantado para a Fase 1, já que o render precisa de job com progresso. |
+| 4 | ✅ feito | Dockerfile **não testado** (daemon do Docker estava parado). CI roda no primeiro push ao GitHub. |
+| 5 | ⏭️ pulado | Opcional; frontend continua em JS puro. |
+| 6 | 🟡 parcial | README reescrito. Faltam: GIF/vídeo de demo e os números reais (rodar um culto completo). |
+
 ---
 
 ## Fase 0 — Repositório apresentável (≈ 0,5 dia)

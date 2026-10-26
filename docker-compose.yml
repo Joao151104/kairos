@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Necessária para o ranking final (RANKER_BACKEND=api dentro do container).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?defina ANTHROPIC_API_KEY no ambiente ou num .env}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-6}
+      WHISPER_MODEL_FASTER_WHISPER: ${WHISPER_MODEL_FASTER_WHISPER:-large-v3-turbo}
+    volumes:
+      - betesda-data:/data  # banco, áudios, transcrições, cortes e cache do modelo Whisper
+    restart: unless-stopped
+
+volumes:
+  betesda-data:

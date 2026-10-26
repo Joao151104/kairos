@@ -1,74 +1,112 @@
 # Betesda Clips
 
-Pipeline para transcrever cultos/vídeos e gerar cortes (clips) automaticamente, com backend em FastAPI + SQLite e frontend estático (HTML/CSS/JS, sem build step).
+![CI](https://github.com/OWNER/betesda-clips/actions/workflows/ci.yml/badge.svg)
 
-## Requisitos
+**Transforma a gravação de um culto (1h30 de vídeo) em cortes verticais prontos para Reels/Shorts**, com o pregador enquadrado, legenda palavra a palavra e título — escolhidos por um funil que só chama o LLM no final.
 
-- Python 3.11+ (recomendado)
-- macOS Apple Silicon (usa `mlx-whisper` via Metal) **ou** Windows/Linux/Intel Mac (usa `faster-whisper` via CPU/CUDA) — a dependência certa é escolhida automaticamente pelo `requirements.txt`
-- Uma chave de API da Anthropic (`ANTHROPIC_API_KEY`) configurada no ambiente
+<!-- Coloque aqui um GIF curto (≤ 15 s): escolher vídeo → funil → baixar o Reels. -->
+<!-- ![demo](docs/img/demo.gif) -->
 
-## Setup
+## Como funciona
 
-```bash
-# 1. Criar e ativar um virtualenv
-python3 -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-
-# 2. Instalar dependências
-pip install -r requirements.txt
-
-# 3. Configurar variáveis de ambiente
-cp .env.example .env
-# edite o .env se quiser trocar o modelo do Whisper, o modelo Claude, etc.
-
-# 4. Exportar a chave da Anthropic (não vai no .env)
-export ANTHROPIC_API_KEY="sk-ant-..."
+```mermaid
+flowchart LR
+    V[🎥 Vídeo do culto] --> A[ffmpeg<br/>extrai áudio]
+    A --> W[Whisper<br/>timestamps por palavra]
+    W --> S[Segmentação<br/>~300 janelas de 45–75 s]
+    S --> F1[Filtros básicos<br/>duração, fala, saudações]
+    F1 -->|~150| F2[Score local<br/>8 heurísticas + energia do áudio]
+    F2 -->|~60| F3[Diversidade<br/>embeddings + MMR]
+    F3 -->|~30| C[Claude<br/>1 chamada comparativa]
+    C -->|5| R[Render 9:16<br/>rosto + legenda + título]
 ```
 
-Por padrão o app usa um SQLite criado automaticamente no diretório de dados do usuário (`~/Library/Application Support/BetesdaClips` no macOS, `%APPDATA%\BetesdaClips` no Windows) — não precisa criar banco manualmente. Só defina `DATABASE_URL` no `.env` se quiser usar Postgres.
+A ideia central é **gastar LLM só onde ele faz diferença**: as etapas baratas e locais (filtros, heurísticas, embeddings) reduzem 300 candidatos para 30, e o Claude recebe todos de uma vez para **comparar** e escolher os 5 melhores com título e justificativa. Antes eram ~300 chamadas individuais; hoje é **uma**.
 
-## Rodando em desenvolvimento
+Cada segmento descartado guarda o motivo (`rejection_reason`), e o app mostra na tela por que os outros trechos saíram, quanto tempo cada etapa levou e quanto custou a chamada ao Claude.
 
-Aplique as migrations do Alembic (cria/atualiza o schema do banco):
+## Destaques técnicos
+
+| | |
+|---|---|
+| **Corte vertical 9:16** | Detecção de rosto (YuNet/OpenCV) amostrada a 2 fps → trilha suavizada com filtro de mediana + "câmera virtual" com zona morta e EMA (sem tremer). Legenda palavra a palavra e título desenhados em Python (Pillow) e enviados ao ffmpeg por pipe — funciona com qualquer build do ffmpeg, inclusive os sem `libass`. |
+| **Fila de jobs persistente** | SQLite, sem Redis: reserva atômica (`UPDATE … RETURNING`), filas separadas para pipeline pesado e render, retry, deduplicação e recuperação de jobs interrompidos quando o app reinicia. |
+| **Tempo real** | Server-Sent Events com status, progresso da transcrição e do render (com fallback para polling). |
+| **Ranking plugável** | `RANKER_BACKEND=cli` usa a CLI do Claude Code (login da assinatura, sem crédito de API); `api` usa o SDK `anthropic` com saída estruturada (JSON Schema) — mesmo prompt, schema e validação. |
+| **Transcrição por plataforma** | `mlx-whisper` (Metal) no Apple Silicon, `faster-whisper` (CPU/CUDA) no resto — escolhido pelo `requirements.txt`. |
+| **Avaliação** | `scripts/evaluate_ranking.py` compara os cortes do app com os escolhidos por uma pessoa (precision@k, recall e IoU temporal). |
+| **Desktop** | Executável PyInstaller (macOS/Windows) que sobe o backend, aplica as migrations e abre o navegador. |
+
+## Decisões e aprendizados
+
+Testes com cultos reais que mudaram o projeto:
+
+- **Whisper 4-bit entrou em loop de repetição** (ficou repetindo a mesma palavra pelo resto do áudio). O padrão é o `large-v3-turbo` 8-bit: mesmo encoder do large-v3, cabe em 8 GB de RAM e é estável.
+- **Pré-processar o áudio piorou a transcrição.** Denoise + filtros + loudnorm fizeram o mesmo trecho cair de 575 palavras coerentes para 470 terminando em "– – – – E aí". A etapa existe, mas vem desligada.
+- **Comparar em vez de pontuar um por um.** A primeira versão fazia uma chamada `claude -p` por segmento (até ~300 por culto). Hoje o funil local reduz para ~30 e o Claude compara todos numa única chamada, devolvendo o top 5 já ordenado.
+- **Diversidade antes do LLM.** Janelas deslizantes geram muitos trechos parecidos; a etapa de embeddings + MMR evita gastar as vagas do Claude com variações da mesma ideia.
+<!-- TODO: acrescente aqui o que você observou nos testes com cultos reais (antes/depois de cada etapa). -->
+
+
+## Rodando
+
+Requisitos: Python 3.11+, `ffmpeg` no PATH e, para o ranking, a [CLI do Claude Code](https://docs.claude.com/claude-code) logada (padrão) **ou** uma `ANTHROPIC_API_KEY` com `RANKER_BACKEND=api`.
 
 ```bash
-alembic upgrade head
-```
-
-Suba o servidor:
-
-```bash
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                                  # opcional: modelos, backend do ranking, visual da legenda
 uvicorn app.main:app --reload
 ```
 
-Acesse **a** — o frontend é servido estaticamente pelo próprio backend, na mesma porta (não precisa rodar nada separado em `frontend/`).
+Abra http://127.0.0.1:8000. As migrations do banco (SQLite, no diretório de dados do usuário) rodam sozinhas na subida.
 
-## Testes
-
-```bash
-pytest
-```
-
-## Build do executável desktop (opcional)
-
-O app pode ser empacotado como executável standalone (PyInstaller), que sobe o backend localmente e abre o navegador automaticamente:
+### Docker
 
 ```bash
-# macOS (precisa rodar num Mac, sem cross-compile)
-./scripts/build_macos.sh
-
-# Windows
-scripts/build_windows.ps1
+export ANTHROPIC_API_KEY=sk-ant-...
+docker compose up --build
 ```
 
-O executável final fica em `dist/`.
+No container a transcrição roda em CPU (`faster-whisper`), o ranking usa a API e o vídeo entra pelo upload do navegador. Banco, cortes e o cache do modelo ficam no volume `betesda-data`.
+
+### Executável desktop
+
+```bash
+./scripts/build_macos.sh        # macOS (precisa rodar num Mac)
+scripts/build_windows.ps1       # Windows
+```
+
+## Desenvolvimento
+
+```bash
+pytest          # 97 testes: funil, legenda, reenquadramento, fila, API e migrations
+ruff check . && ruff format --check .
+```
+
+Avaliar o ranking contra uma escolha humana:
+
+```bash
+cp eval/ground_truth.example.json eval/ground_truth.json   # preencha com vídeos e cortes reais
+python scripts/evaluate_ranking.py eval/ground_truth.json
+```
 
 ## Estrutura
 
-- `app/` — backend FastAPI (API, pipeline de transcrição/geração de clips, modelos, config)
-- `frontend/` — SPA estática servida pelo backend
-- `alembic/` — migrations do banco
-- `scripts/` — utilitários de build e manutenção
-- `packaging/` — specs do PyInstaller
-- `tests/` — testes automatizados (pytest)
+```
+app/
+  api/          rotas finas (vídeos, jobs, eventos SSE)
+  services/     regras de negócio
+  jobs/         fila persistente, worker e handlers
+  pipeline/     ingestão, transcrição, segmentação, funil, ranking, render 9:16
+  models/ schemas/   SQLAlchemy + Pydantic
+  assets/       fonte (OFL) e modelo de rosto YuNet (MIT) — ver assets/NOTICE.md
+frontend/       SPA estática (HTML/CSS/JS), servida pelo backend
+alembic/        migrations
+scripts/        build, avaliação e manutenção
+tests/
+```
+
+## Licença
+
+MIT — ver [LICENSE](LICENSE). Fonte e modelo de terceiros listados em [app/assets/NOTICE.md](app/assets/NOTICE.md).
