@@ -1,4 +1,4 @@
-# PyInstaller spec pro macOS — rode com scripts/build_macos.sh (build nativo,
+# PyInstaller spec pro macOS — rode com packaging/build_macos.sh (build nativo,
 # não há cross-compile: precisa rodar num Mac).
 import sys
 from pathlib import Path
@@ -22,7 +22,6 @@ a = Analysis(
     binaries=mlx_binaries,
     datas=[
         (str(PROJECT_ROOT / "frontend"), "frontend"),
-        (str(PROJECT_ROOT / "prompts"), "prompts"),
         (str(PROJECT_ROOT / "alembic"), "alembic"),
         (str(PROJECT_ROOT / "app" / "assets"), "app/assets"),
     ],

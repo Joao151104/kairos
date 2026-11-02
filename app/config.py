@@ -13,7 +13,7 @@ _USER_DATA_DIR = Path(user_data_dir("BetesdaClips", appauthor=False))
 
 
 def _bundle_dir() -> Path:
-    """Diretório de assets fixos do app (prompts/, frontend/): dentro do bundle
+    """Diretório de assets fixos do app (app/assets/, frontend/): dentro do bundle
     do PyInstaller quando congelado (sys._MEIPASS), ou a raiz do repo em dev."""
     if getattr(sys, "frozen", False):
         return Path(sys._MEIPASS)
@@ -62,8 +62,7 @@ class Settings(BaseSettings):
     # com um culto gravado, ele piorou a transcrição: o mesmo trecho que ficava
     # limpo com áudio bruto (575 palavras coerentes) entrou em loop de repetição
     # com o áudio pré-processado (470 palavras, terminando em "– – – – – E aí").
-    # A função continua disponível/configurável para comparação via
-    # scripts/validate_transcription.py; ligue via env só depois de validar.
+    # A função continua disponível; ligue via env só depois de validar.
     preprocess_audio_enabled: bool = False
 
     # Scoring via `claude -p` (Claude Code CLI) — ver app/pipeline/claude_ranking.py.
@@ -71,11 +70,13 @@ class Settings(BaseSettings):
     # `anthropic` com ANTHROPIC_API_KEY — necessário em servidor/Docker.
     ranker_backend: Literal["cli", "api"] = "cli"
     anthropic_model: str = "claude-sonnet-4-6"
-    comparative_ranking_criteria_path: Path = _bundle_dir() / "prompts" / "comparative_ranking_criteria.md"
+    comparative_ranking_criteria_path: Path = (
+        _bundle_dir() / "app" / "assets" / "prompts" / "comparative_ranking_criteria.md"
+    )
     claude_ranking_timeout_seconds: int = 240
 
     # --- Pipeline hierárquico de seleção (300 -> 150 -> 60 -> 30 -> 5) ---
-    # Ver app/pipeline/rank.py para o orquestrador e docs/plano da migração.
+    # Ver app/pipeline/rank.py para o orquestrador.
 
     # Etapa 2 — filtros básicos locais (app/pipeline/basic_filters.py).
     min_segment_duration: float = 15.0

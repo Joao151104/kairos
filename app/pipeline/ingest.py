@@ -86,8 +86,8 @@ def preprocess_audio(
 ) -> None:
     """Reduz reverb/ruído de ambiente e normaliza volume antes da transcrição.
 
-    Isolada e configurável de propósito: o script scripts/validate_transcription.py
-    roda a transcrição com e sem essa etapa para comparar qualidade manualmente.
+    Isolada e configurável de propósito, para comparar a transcrição com e sem
+    essa etapa (desligada por padrão: em teste real piorou o resultado).
 
     - highpass/lowpass: corta frequências fora da faixa de voz humana, o que reduz
       parte da energia de reverb/ruído de ambiente sem exigir modelo dedicado.

@@ -4,7 +4,7 @@ Substitui o antigo fluxo de scoring individual por segmento (uma chamada
 `claude -p` por segmento, até ~300 chamadas) por UMA ÚNICA chamada que recebe
 os ~30 candidatos já filtrados/pontuados/diversificados localmente e devolve
 o Top N como JSON estruturado, comparando-os entre si. Ver
-prompts/comparative_ranking_criteria.md para os critérios editoriais.
+app/assets/prompts/comparative_ranking_criteria.md para os critérios editoriais.
 
 Dois backends (Settings.ranker_backend), com o mesmo prompt/schema/validação:
 

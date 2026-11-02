@@ -6,11 +6,9 @@
 .ruff_cache
 .env
 .DS_Store
+.vscode
 build
 dist
-storage
 tests
-docs
-eval/data
 packaging
 scripts

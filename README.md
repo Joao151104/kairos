@@ -5,7 +5,7 @@
 **Transforma a gravação de um culto (1h30 de vídeo) em cortes verticais prontos para Reels/Shorts**, com o pregador enquadrado, legenda palavra a palavra e título — escolhidos por um funil que só chama o LLM no final.
 
 <!-- Coloque aqui um GIF curto (≤ 15 s): escolher vídeo → funil → baixar o Reels. -->
-<!-- ![demo](docs/img/demo.gif) -->
+<!-- ![demo](demo.gif) -->
 
 ## Como funciona
 
@@ -73,8 +73,8 @@ No container a transcrição roda em CPU (`faster-whisper`), o ranking usa a API
 ### Executável desktop
 
 ```bash
-./scripts/build_macos.sh        # macOS (precisa rodar num Mac)
-scripts/build_windows.ps1       # Windows
+./packaging/build_macos.sh      # macOS (precisa rodar num Mac)
+packaging/build_windows.ps1     # Windows
 ```
 
 ## Desenvolvimento
@@ -87,8 +87,8 @@ ruff check . && ruff format --check .
 Avaliar o ranking contra uma escolha humana:
 
 ```bash
-cp eval/ground_truth.example.json eval/ground_truth.json   # preencha com vídeos e cortes reais
-python scripts/evaluate_ranking.py eval/ground_truth.json
+cp scripts/ground_truth.example.json ground_truth.json   # preencha com vídeos e cortes reais
+python scripts/evaluate_ranking.py ground_truth.json
 ```
 
 ## Estrutura
@@ -100,10 +100,11 @@ app/
   jobs/         fila persistente, worker e handlers
   pipeline/     ingestão, transcrição, segmentação, funil, ranking, render 9:16
   models/ schemas/   SQLAlchemy + Pydantic
-  assets/       fonte (OFL) e modelo de rosto YuNet (MIT) — ver assets/NOTICE.md
+  assets/       prompt do ranking, fonte (OFL) e modelo de rosto YuNet (MIT)
 frontend/       SPA estática (HTML/CSS/JS), servida pelo backend
 alembic/        migrations
-scripts/        build, avaliação e manutenção
+packaging/      build do executável (PyInstaller)
+scripts/        avaliação do ranking
 tests/
 ```
 

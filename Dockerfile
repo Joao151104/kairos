@@ -24,7 +24,6 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 COPY frontend ./frontend
-COPY prompts ./prompts
 
 RUN useradd --create-home --uid 1000 betesda && mkdir -p /data && chown betesda /data
 USER betesda

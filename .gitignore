@@ -7,6 +7,7 @@ __pycache__/
 
 # Segredos / config local
 .env
+ground_truth.json
 
 # Build (PyInstaller)
 build/
@@ -14,17 +15,5 @@ dist/
 
 # SO / editor
 .DS_Store
-
-# Dados gerados pelo app em dev
-storage/videos/*
-storage/audio/*
-storage/transcripts/*
-storage/clips/*
-storage/validation/*
-!storage/videos/.gitkeep
-!storage/audio/.gitkeep
-!storage/transcripts/.gitkeep
-!storage/clips/.gitkeep
-
-# Avaliação: vídeos/transcrições reais não entram no repo
-eval/data/
+.vscode/
+.idea/

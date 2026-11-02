@@ -1,9 +1,9 @@
 """Compara os cortes escolhidos pelo app com os cortes escolhidos por uma pessoa.
 
 Uso:
-    python scripts/evaluate_ranking.py eval/ground_truth.json [--iou 0.5]
+    python scripts/evaluate_ranking.py ground_truth.json [--iou 0.5]
 
-Formato do gabarito (ver eval/ground_truth.example.json):
+Formato do gabarito (ver scripts/ground_truth.example.json):
     [{"video_id": "<uuid do vídeo no app>", "label": "Culto 12/10",
       "human_clips": [{"start": 812.0, "end": 870.5}, ...]}]
 

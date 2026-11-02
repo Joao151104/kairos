@@ -1,4 +1,4 @@
-# PyInstaller spec pro Windows — rode com scripts/build_windows.ps1 (build
+# PyInstaller spec pro Windows — rode com packaging/build_windows.ps1 (build
 # nativo, não há cross-compile: precisa rodar num Windows).
 import sys
 from pathlib import Path
@@ -13,7 +13,6 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(PROJECT_ROOT / "frontend"), "frontend"),
-        (str(PROJECT_ROOT / "prompts"), "prompts"),
         (str(PROJECT_ROOT / "alembic"), "alembic"),
         (str(PROJECT_ROOT / "app" / "assets"), "app/assets"),
     ],
