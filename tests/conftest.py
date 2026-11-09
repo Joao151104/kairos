@@ -6,7 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
-_TMP = Path(tempfile.mkdtemp(prefix="betesda-tests-"))
+_TMP = Path(tempfile.mkdtemp(prefix="kairos-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
 os.environ["JOBS_WORKER_ENABLED"] = "false"

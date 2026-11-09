@@ -1,8 +1,8 @@
 """Aplica as migrations do Alembic programaticamente — usado na subida do app
-(dev e executável empacotado), para que bancos de quem já usa o app ganhem
+(no lifespan do FastAPI), para que bancos de quem já usa o app ganhem
 as tabelas/colunas novas sem passo manual.
 
-Bancos antigos do executável foram criados com `Base.metadata.create_all`
+Bancos antigos (das primeiras versões) foram criados com `Base.metadata.create_all`
 (sem tabela `alembic_version`): esses são marcados ("stamp") na revisão
 inicial, que corresponde exatamente ao schema que o create_all gerava, e
 então atualizados normalmente.
@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
 
-from app.config import _bundle_dir, get_settings
+from app.config import PROJECT_ROOT, get_settings
 from app.database import engine
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ INITIAL_REVISION = "3689283f1dce"
 
 def _alembic_config() -> Config:
     config = Config()
-    config.set_main_option("script_location", str(_bundle_dir() / "alembic"))
+    config.set_main_option("script_location", str(PROJECT_ROOT / "alembic"))
     config.set_main_option("sqlalchemy.url", get_settings().database_url)
     return config
 

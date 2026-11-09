@@ -7,8 +7,6 @@
 .env
 .DS_Store
 .vscode
-build
-dist
+frontend
 tests
-packaging
 scripts

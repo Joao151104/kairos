@@ -1,12 +1,14 @@
 import uuid
 from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.models.segment import Segment, SegmentStatus
@@ -66,6 +68,30 @@ def upload_video(file: UploadFile, db: Session = Depends(get_db)):
         raise _http(exc) from exc
 
 
+@router.post("/upload", response_model=VideoOut, status_code=201)
+async def upload_video_stream(
+    request: Request,
+    x_filename: str = Header(description="Nome original do arquivo (URL-encoded)"),
+    db: Session = Depends(get_db),
+):
+    """Upload com o arquivo cru no corpo (sem multipart): grava direto no disco à
+    medida que chega. Para vídeos de GBs, o multipart obrigava o servidor a
+    decodificar e copiar tudo de novo depois do envio — minutos com a CPU em 100%."""
+    filename = unquote(x_filename)
+    try:
+        video_id, dest = video_service.new_upload_destination(filename)
+    except ServiceError as exc:
+        raise _http(exc) from exc
+    try:
+        with dest.open("wb") as out:
+            async for chunk in request.stream():
+                await run_in_threadpool(out.write, chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)  # upload interrompido: não deixa arquivo pela metade
+        raise
+    return await run_in_threadpool(video_service.register_upload, db, video_id=video_id, filename=filename, path=dest)
+
+
 @router.get("", response_model=list[VideoOut])
 def list_videos(db: Session = Depends(get_db)):
     return db.query(Video).order_by(Video.created_at.desc()).all()
@@ -120,6 +146,14 @@ def get_transcript(video: Video = Depends(get_video_or_404)):
 
 
 # ---------------------------------------------------------------- segmentos e funil
+
+
+@router.post("/{video_id}/ingest", response_model=JobOut, status_code=202)
+def retry_ingest(video: Video = Depends(get_video_or_404), db: Session = Depends(get_db)):
+    try:
+        return video_service.retry_ingest(db, video)
+    except ServiceError as exc:
+        raise _http(exc) from exc
 
 
 @router.post("/{video_id}/segment", response_model=list[SegmentOut])

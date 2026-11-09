@@ -74,6 +74,37 @@ def test_upload_enqueues_ingest_and_failure_is_recorded(client, db):
     assert job["status"] == "failed" and job["error"]
 
 
+def test_stream_upload_writes_file_and_enqueues_ingest(client, db):
+    body = b"\x00" * (3 * 1024 * 1024 + 7)  # vários chunks
+    response = client.post("/videos/upload", content=body, headers={"X-Filename": "culto%20de%20domingo.mp4"})
+    assert response.status_code == 201
+    video = response.json()
+    assert video["filename"] == "culto de domingo.mp4"
+
+    stored = db.get(Video, uuid.UUID(video["id"]))
+    assert Path(stored.file_path).read_bytes() == body
+    jobs = client.get("/jobs", params={"video_id": video["id"]}).json()
+    assert [(j["type"], j["status"]) for j in jobs] == [("ingest", "queued")]
+
+
+def test_stream_upload_rejects_unsupported_extension(client):
+    response = client.post("/videos/upload", content=b"x", headers={"X-Filename": "culto.avi"})
+    assert response.status_code == 400
+
+
+def test_retry_ingest_after_failure(client, db):
+    video_id = client.post("/videos", files={"file": ("culto.mp4", b"not a real video", "video/mp4")}).json()["id"]
+    assert client.post(f"/videos/{video_id}/ingest").status_code == 409  # ainda não falhou
+    process_available("pipeline")
+    assert client.get(f"/videos/{video_id}").json()["status"] == "failed"
+
+    response = client.post(f"/videos/{video_id}/ingest")
+    assert response.status_code == 202
+    assert response.json()["type"] == "ingest" and response.json()["status"] == "queued"
+    video = client.get(f"/videos/{video_id}").json()
+    assert video["status"] == "uploaded" and video["error_message"] is None
+
+
 # ---------------------------------------------------------------- segmentos
 
 

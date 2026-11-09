@@ -52,14 +52,37 @@ def _register_video(db: Session, *, video_id: uuid.UUID, filename: str, file_pat
     return video
 
 
-def create_from_upload(db: Session, filename: str, stream: BinaryIO) -> Video:
+def new_upload_destination(filename: str) -> tuple[uuid.UUID, Path]:
+    """Valida o nome e reserva o caminho onde o arquivo enviado vai ser gravado."""
     suffix = _validate_extension(filename)
     video_id = uuid.uuid4()
-    dest_path = get_settings().videos_dir / f"{video_id}{suffix}"
+    return video_id, get_settings().videos_dir / f"{video_id}{suffix}"
+
+
+def register_upload(db: Session, *, video_id: uuid.UUID, filename: str, path: Path) -> Video:
+    logger.info("video_uploaded", extra={"video_id": str(video_id), "video_filename": filename})
+    return _register_video(db, video_id=video_id, filename=filename or path.name, file_path=path)
+
+
+def create_from_upload(db: Session, filename: str, stream: BinaryIO) -> Video:
+    video_id, dest_path = new_upload_destination(filename)
     with dest_path.open("wb") as buffer:
         shutil.copyfileobj(stream, buffer)
-    logger.info("video_uploaded", extra={"video_id": str(video_id), "video_filename": filename})
-    return _register_video(db, video_id=video_id, filename=filename or dest_path.name, file_path=dest_path)
+    return register_upload(db, video_id=video_id, filename=filename, path=dest_path)
+
+
+def retry_ingest(db: Session, video: Video) -> Job:
+    """Reenfileira a ingestão (áudio + transcrição) de um vídeo que falhou —
+    ex.: o download do modelo do Whisper caiu na primeira execução."""
+    if video.status != VideoStatus.FAILED:
+        raise ServiceError("Só dá para reprocessar um vídeo cuja ingestão falhou", status_code=409)
+    if not Path(video.file_path).is_file():
+        raise ServiceError("O arquivo de vídeo não está mais no disco", status_code=410)
+    video.status = VideoStatus.UPLOADED
+    video.error_message = None
+    video.transcription_progress = None
+    db.commit()
+    return queue.enqueue(db, JobType.INGEST, video.id)
 
 
 def prompt_native_file_picker() -> Path | None:

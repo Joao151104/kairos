@@ -1,5 +1,5 @@
 [project]
-name = "betesda-clips"
+name = "kairos"
 version = "0.2.0"
 description = "Transforma gravações de cultos em cortes verticais prontos para Reels/Shorts."
 requires-python = ">=3.11"

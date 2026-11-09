@@ -168,8 +168,15 @@ def _api_schema() -> dict:
 def _call_anthropic_api(prompt: str) -> tuple[str, dict]:
     """Backend via SDK oficial (`RANKER_BACKEND=api`): para servidor/Docker,
     onde não há a CLI logada. Usa ANTHROPIC_API_KEY (ou outra credencial do SDK)."""
+    import os
+
     import anthropic
 
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY não definida: o ranking via API (RANKER_BACKEND=api) precisa da chave. "
+            "No Docker, rode `ANTHROPIC_API_KEY=sk-ant-... docker compose up`."
+        )
     settings = get_settings()
     client = anthropic.Anthropic(timeout=settings.claude_ranking_timeout_seconds)
     response = client.messages.create(

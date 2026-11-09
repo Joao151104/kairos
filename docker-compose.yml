@@ -1,16 +1,24 @@
 services:
-  app:
+  api:
     build: .
-    ports:
-      - "8000:8000"
     environment:
-      # Necessária para o ranking final (RANKER_BACKEND=api dentro do container).
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?defina ANTHROPIC_API_KEY no ambiente ou num .env}
+      # Usada só na etapa final (Claude escolhe os cortes). Sem ela o app sobe e
+      # transcreve normalmente; a seleção avisa que a chave está faltando.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-6}
       WHISPER_MODEL_FASTER_WHISPER: ${WHISPER_MODEL_FASTER_WHISPER:-large-v3-turbo}
     volumes:
-      - betesda-data:/data  # banco, áudios, transcrições, cortes e cache do modelo Whisper
+      - kairos-data:/data  # banco, áudios, transcrições, cortes e cache do modelo Whisper
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports:
+      - "8080:80"  # http://localhost:8080 — o nginx repassa /api/* para o serviço api
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
-  betesda-data:
+  kairos-data:

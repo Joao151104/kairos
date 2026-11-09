@@ -9,7 +9,7 @@ __pycache__/
 .env
 ground_truth.json
 
-# Build (PyInstaller)
+# Build
 build/
 dist/
 
@@ -17,3 +17,7 @@ dist/
 .DS_Store
 .vscode/
 .idea/
+
+# Frontend
+node_modules/
+frontend/dist/

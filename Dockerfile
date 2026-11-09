@@ -1,4 +1,4 @@
-# Betesda Clips — imagem para servidor (Linux/CPU).
+# Kairos — API (Linux/CPU). O frontend tem imagem própria: frontend/Dockerfile.
 # Transcrição via faster-whisper (CPU) e ranking via SDK da Anthropic
 # (RANKER_BACKEND=api): não há CLI do Claude Code nem Finder dentro do container,
 # então o vídeo entra pelo upload do navegador.
@@ -7,9 +7,10 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    DATABASE_URL=sqlite:////data/betesda_clips.db \
+    DATABASE_URL=sqlite:////data/kairos.db \
     STORAGE_DIR=/data/storage \
     HF_HOME=/data/hf-cache \
+    HF_HUB_DISABLE_XET=1 \
     RANKER_BACKEND=api
 
 RUN apt-get update \
@@ -23,10 +24,9 @@ RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requir
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
-COPY frontend ./frontend
 
-RUN useradd --create-home --uid 1000 betesda && mkdir -p /data && chown betesda /data
-USER betesda
+RUN useradd --create-home --uid 1000 kairos && mkdir -p /data && chown kairos /data
+USER kairos
 VOLUME ["/data"]
 EXPOSE 8000
 

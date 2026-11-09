@@ -1,4 +1,3 @@
-import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -6,18 +5,22 @@ from typing import Literal
 from platformdirs import user_data_dir
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Diretório de dados do usuário (~/Library/Application Support/BetesdaClips no
-# macOS, %APPDATA%\BetesdaClips no Windows) — usado como base pro storage e pro
-# banco SQLite, já que um executável empacotado não tem cwd previsível.
-_USER_DATA_DIR = Path(user_data_dir("BetesdaClips", appauthor=False))
+
+# Diretório de dados do usuário (~/Library/Application Support/Kairos no macOS,
+# %APPDATA%\Kairos no Windows) — base pro storage e pro banco SQLite, independente
+# do diretório de onde o servidor é iniciado. Instalações antigas (antes do projeto
+# se chamar Kairos) continuam usando a pasta que já têm.
+def _user_data_dir() -> Path:
+    current = Path(user_data_dir("Kairos", appauthor=False))
+    legacy = Path(user_data_dir("BetesdaClips", appauthor=False))
+    return legacy if legacy.is_dir() and not current.exists() else current
 
 
-def _bundle_dir() -> Path:
-    """Diretório de assets fixos do app (app/assets/, frontend/): dentro do bundle
-    do PyInstaller quando congelado (sys._MEIPASS), ou a raiz do repo em dev."""
-    if getattr(sys, "frozen", False):
-        return Path(sys._MEIPASS)
-    return Path(__file__).resolve().parent.parent
+_USER_DATA_DIR = _user_data_dir()
+_DB_FILE = "betesda_clips.db" if _USER_DATA_DIR.name == "BetesdaClips" else "kairos.db"
+
+# Raiz do repositório: assets fixos (app/assets/), alembic/ e frontend/dist.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
@@ -26,11 +29,11 @@ class Settings(BaseSettings):
     # Worker da fila de jobs (app/jobs). Desligado nos testes, que processam a fila
     # de forma síncrona via app.jobs.worker.process_available.
     jobs_worker_enabled: bool = True
-    # Roda `alembic upgrade head` na subida do app (dev e executável).
+    # Roda `alembic upgrade head` na subida do app.
     auto_migrate: bool = True
 
     # Database
-    database_url: str = f"sqlite:///{_USER_DATA_DIR / 'betesda_clips.db'}"
+    database_url: str = f"sqlite:///{_USER_DATA_DIR / _DB_FILE}"
 
     # Storage (local filesystem only, no cloud for now)
     storage_dir: Path = _USER_DATA_DIR / "storage"
@@ -71,7 +74,7 @@ class Settings(BaseSettings):
     ranker_backend: Literal["cli", "api"] = "cli"
     anthropic_model: str = "claude-sonnet-4-6"
     comparative_ranking_criteria_path: Path = (
-        _bundle_dir() / "app" / "assets" / "prompts" / "comparative_ranking_criteria.md"
+        PROJECT_ROOT / "app" / "assets" / "prompts" / "comparative_ranking_criteria.md"
     )
     claude_ranking_timeout_seconds: int = 240
 
@@ -120,13 +123,13 @@ class Settings(BaseSettings):
     vertical_height: int = 1920
     render_fps: int = 30
 
-    face_model_path: Path = _bundle_dir() / "app" / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
+    face_model_path: Path = PROJECT_ROOT / "app" / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
     face_sample_fps: float = 2.0  # amostras/segundo para detecção de rosto (o resto é interpolado)
     face_min_score: float = 0.6
     reframe_dead_zone: float = 0.06  # fração da largura: movimentos menores que isso não mexem a "câmera"
     reframe_smoothing: float = 0.35  # EMA (0-1): menor = câmera mais lenta/suave
 
-    caption_font_path: Path = _bundle_dir() / "app" / "assets" / "fonts" / "Montserrat-Variable.ttf"
+    caption_font_path: Path = PROJECT_ROOT / "app" / "assets" / "fonts" / "Montserrat-Variable.ttf"
     caption_font_weight: str = "ExtraBold"  # nome de variação da fonte variável
     caption_font_scale: float = 0.075  # tamanho da fonte como fração da largura do vídeo
     caption_max_words: int = 4
