@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #ffd400;
+  --color-brand-hover: #ffe14d;
+  --color-brand-ink: #17130a;
+
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+  --animate-in: enter 0.18s ease-out;
+
+  @keyframes indeterminate {
+    0% {
+      left: -35%;
+    }
+    100% {
+      left: 100%;
+    }
+  }
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply min-h-dvh bg-zinc-950 font-sans text-zinc-100 antialiased;
+    background-image:
+      radial-gradient(60rem 30rem at 10% -10%, rgb(255 212 0 / 0.07), transparent 60%),
+      radial-gradient(50rem 30rem at 110% 10%, rgb(56 189 248 / 0.05), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    @apply bg-brand text-brand-ink;
+  }
+}

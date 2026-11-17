@@ -1,39 +1,13 @@
 <!doctype html>
-<html lang="pt-br">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Betesda Clips</title>
-  <link rel="stylesheet" href="/style.css" />
-  <link rel="icon" href="/assets/logo-iceb.png" />
-</head>
-<body>
-  <div class="app">
-    <aside class="sidebar">
-      <header class="sidebar-header">
-        <img class="brand-logo" src="/assets/logo-iceb.png" alt="Igreja Cristã Evangélica Betesda" />
-        <p class="subtitle">Betesda Clips · Pipeline de cortes</p>
-      </header>
-
-      <div class="upload-form">
-        <button type="button" id="pick-btn" class="pick-btn">
-          <span id="pick-label">Escolher vídeo no Finder…</span>
-        </button>
-        <p class="pick-hint">Abre o Finder — o vídeo fica onde está, sem copiar pra dentro do projeto.</p>
-      </div>
-
-      <div class="video-list" id="video-list">
-        <p class="empty-hint">Carregando vídeos…</p>
-      </div>
-    </aside>
-
-    <main class="content" id="content">
-      <div class="empty-state">
-        <p>Selecione um vídeo à esquerda ou envie um novo culto para começar.</p>
-      </div>
-    </main>
-  </div>
-
-  <script src="/app.js"></script>
-</body>
+<html lang="pt-BR" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Kairos — os melhores momentos da pregação</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

@@ -1,6 +1,10 @@
-# Betesda Clips
+<p align="center"><img src="frontend/public/favicon.svg" width="64" alt="Kairos"></p>
 
-![CI](https://github.com/OWNER/betesda-clips/actions/workflows/ci.yml/badge.svg)
+# Kairos
+
+![CI](https://github.com/OWNER/kairos/actions/workflows/ci.yml/badge.svg)
+
+> *Kairos* (grego): o momento certo.
 
 **Transforma a gravação de um culto (1h30 de vídeo) em cortes verticais prontos para Reels/Shorts**, com o pregador enquadrado, legenda palavra a palavra e título — escolhidos por um funil que só chama o LLM no final.
 
@@ -35,7 +39,8 @@ Cada segmento descartado guarda o motivo (`rejection_reason`), e o app mostra na
 | **Ranking plugável** | `RANKER_BACKEND=cli` usa a CLI do Claude Code (login da assinatura, sem crédito de API); `api` usa o SDK `anthropic` com saída estruturada (JSON Schema) — mesmo prompt, schema e validação. |
 | **Transcrição por plataforma** | `mlx-whisper` (Metal) no Apple Silicon, `faster-whisper` (CPU/CUDA) no resto — escolhido pelo `requirements.txt`. |
 | **Avaliação** | `scripts/evaluate_ranking.py` compara os cortes do app com os escolhidos por uma pessoa (precision@k, recall e IoU temporal). |
-| **Desktop** | Executável PyInstaller (macOS/Windows) que sobe o backend, aplica as migrations e abre o navegador. |
+| **Frontend** | React 19 + TypeScript + Vite + Tailwind 4, com TanStack Query alimentado por SSE (o servidor escreve direto no cache). Prévia vertical dos cortes, mapa da pregação, funil e estúdio de ajuste/exportação. |
+| **Upload de GBs** | O arquivo vai cru no corpo da requisição e é gravado em disco enquanto chega — sem multipart, que obrigava o servidor a decodificar tudo de novo depois do envio. |
 
 ## Decisões e aprendizados
 
@@ -48,40 +53,48 @@ Testes com cultos reais que mudaram o projeto:
 <!-- TODO: acrescente aqui o que você observou nos testes com cultos reais (antes/depois de cada etapa). -->
 
 
+## Arquitetura
+
+```
+navegador ──> web (React; nginx no Docker, Vite em dev) ──/api/*──> api (FastAPI)
+                                                                     ├── fila de jobs + worker (threads)
+                                                                     ├── SQLite (Alembic)
+                                                                     └── disco: vídeos, áudio, cortes
+```
+
+A API não serve HTML: o front fala sempre com `/api/*`, e quem repassa para o FastAPI é o Vite (dev) ou o nginx (Docker).
+
 ## Rodando
 
-Requisitos: Python 3.11+, `ffmpeg` no PATH e, para o ranking, a [CLI do Claude Code](https://docs.claude.com/claude-code) logada (padrão) **ou** uma `ANTHROPIC_API_KEY` com `RANKER_BACKEND=api`.
+Requisitos: Python 3.11+, Node 20+, `ffmpeg` no PATH e, para o ranking, a [CLI do Claude Code](https://docs.claude.com/claude-code) logada (padrão) **ou** uma `ANTHROPIC_API_KEY` com `RANKER_BACKEND=api`.
 
 ```bash
+# API — terminal 1
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp .env.example .env                                  # opcional: modelos, backend do ranking, visual da legenda
 uvicorn app.main:app --reload
+
+# Frontend — terminal 2
+cd frontend && npm install && npm run dev
 ```
 
-Abra http://127.0.0.1:8000. As migrations do banco (SQLite, no diretório de dados do usuário) rodam sozinhas na subida.
+Abra http://localhost:5173. As migrations do banco (SQLite, no diretório de dados do usuário) rodam sozinhas na subida da API; a documentação da API fica em http://127.0.0.1:8000/docs.
 
 ### Docker
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
-docker compose up --build
+ANTHROPIC_API_KEY=sk-ant-... docker compose up --build
 ```
 
-No container a transcrição roda em CPU (`faster-whisper`), o ranking usa a API e o vídeo entra pelo upload do navegador. Banco, cortes e o cache do modelo ficam no volume `betesda-data`.
-
-### Executável desktop
-
-```bash
-./packaging/build_macos.sh      # macOS (precisa rodar num Mac)
-packaging/build_windows.ps1     # Windows
-```
+Abra http://localhost:8080. No container a transcrição roda em CPU (`faster-whisper`), o ranking usa a API e o vídeo entra pelo upload do navegador. Banco, cortes e o cache do modelo do Whisper (baixado na primeira transcrição, ~1,6 GB) ficam no volume `kairos-data`.
 
 ## Desenvolvimento
 
 ```bash
-pytest          # 97 testes: funil, legenda, reenquadramento, fila, API e migrations
+pytest                                 # API: funil, legenda, reenquadramento, fila, upload e migrations
 ruff check . && ruff format --check .
+cd frontend && npm run typecheck && npm test
 ```
 
 Avaliar o ranking contra uma escolha humana:
@@ -101,9 +114,8 @@ app/
   pipeline/     ingestão, transcrição, segmentação, funil, ranking, render 9:16
   models/ schemas/   SQLAlchemy + Pydantic
   assets/       prompt do ranking, fonte (OFL) e modelo de rosto YuNet (MIT)
-frontend/       SPA estática (HTML/CSS/JS), servida pelo backend
+frontend/       React + TypeScript (Vite), nginx.conf e Dockerfile próprios
 alembic/        migrations
-packaging/      build do executável (PyInstaller)
 scripts/        avaliação do ranking
 tests/
 ```
