@@ -167,6 +167,24 @@ def _transcribe_audio_mlx(audio_path: Path, *, on_progress: Callable[[float], No
     }
 
 
+def _load_wav_16k_mono(audio_path: Path):
+    """Lê o WAV que o ingest já gerou (ffmpeg: PCM 16-bit, mono, 16 kHz) direto
+    para float32. Passar o array evita o `decode_audio` do faster-whisper, que
+    depende do PyAV e quebra com versões novas (PyAV 19 removeu `metadata_errors`)."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(audio_path), "rb") as wav:
+        if wav.getsampwidth() != 2 or wav.getnchannels() != 1 or wav.getframerate() != 16000:
+            raise RuntimeError(
+                f"Áudio inesperado em {audio_path.name}: esperado PCM 16-bit mono 16 kHz, "
+                f"veio {wav.getsampwidth() * 8}-bit, {wav.getnchannels()} canal(is), {wav.getframerate()} Hz"
+            )
+        frames = wav.readframes(wav.getnframes())
+    return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def _transcribe_audio_faster_whisper(audio_path: Path, *, on_progress: Callable[[float], None] | None = None) -> dict:
     """Backend usado fora de Apple Silicon (Windows/Linux/Intel Mac). faster-whisper
     não expõe um callback de progresso nativo — os segmentos são gerados
@@ -180,7 +198,7 @@ def _transcribe_audio_faster_whisper(audio_path: Path, *, on_progress: Callable[
     )
     model = WhisperModel(settings.whisper_model_faster_whisper, device="auto", compute_type="auto")
     result_segments, info = model.transcribe(
-        str(audio_path),
+        _load_wav_16k_mono(audio_path),
         language=settings.whisper_language,
         word_timestamps=True,
         condition_on_previous_text=False,
