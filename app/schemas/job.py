@@ -36,4 +36,4 @@ class JobOut(BaseModel):
 class RenderIn(BaseModel):
     layout: ClipLayout = ClipLayout.VERTICAL
     subtitles: Literal["burned", "none"] = "burned"
-    title: bool = True
+    title: bool = False  # cartela com o título do Claude (também exige Settings.title_enabled)

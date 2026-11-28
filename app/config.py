@@ -115,13 +115,22 @@ class Settings(BaseSettings):
     final_clip_count: int = 5
 
     # --- Exportação do corte (app/pipeline/render.py) ---
-    # Corte vertical 9:16 pronto para Reels/Shorts: reenquadramento seguindo o
-    # rosto (YuNet), legenda queimada palavra a palavra e título do Claude no início.
-    # Tudo desenhado em Python (OpenCV + Pillow) — o ffmpeg só decodifica/codifica,
-    # então não dependemos de libass/drawtext no build do ffmpeg do usuário.
+    # Corte vertical 9:16 pronto para Reels/Shorts com legenda queimada palavra a
+    # palavra. Tudo desenhado em Python (OpenCV +
+    # Pillow) — o ffmpeg só decodifica/codifica, então não dependemos de
+    # libass/drawtext no build do ffmpeg do usuário.
     vertical_width: int = 1080
     vertical_height: int = 1920
     render_fps: int = 30
+    # "blur_background": a imagem da live inteira (16:9) no meio, sobre ela mesma
+    #   ampliada, desfocada e escurecida preenchendo o fundo.
+    # "face_crop": recorta um 9:16 seguindo o rosto do pregador (YuNet).
+    vertical_style: Literal["blur_background", "face_crop"] = "blur_background"
+    background_blur: float = 0.02  # raio do desfoque do fundo, fração da largura do corte
+    background_opacity: float = 0.45  # 0 = fundo preto, 1 = fundo com brilho original
+    # Tamanho da live sobre o fundo: 1.0 = largura exata do corte (16:9 inteiro);
+    # acima disso a imagem cresce e as laterais são cortadas.
+    foreground_scale: float = 1.25
 
     face_model_path: Path = PROJECT_ROOT / "app" / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
     face_sample_fps: float = 2.0  # amostras/segundo para detecção de rosto (o resto é interpolado)
@@ -129,17 +138,29 @@ class Settings(BaseSettings):
     reframe_dead_zone: float = 0.06  # fração da largura: movimentos menores que isso não mexem a "câmera"
     reframe_smoothing: float = 0.35  # EMA (0-1): menor = câmera mais lenta/suave
 
-    caption_font_path: Path = PROJECT_ROOT / "app" / "assets" / "fonts" / "Montserrat-Variable.ttf"
-    caption_font_weight: str = "ExtraBold"  # nome de variação da fonte variável
-    caption_font_scale: float = 0.075  # tamanho da fonte como fração da largura do vídeo
+    caption_font_path: Path = PROJECT_ROOT / "app" / "assets" / "fonts" / "Poppins-Bold.ttf"
+    caption_font_weight: str = "Bold"  # só vale para fontes variáveis (nome da variação)
+    caption_font_scale: float = 0.06  # tamanho da fonte como fração da largura do vídeo
+    caption_max_lines: int = 2  # se a página não couber, a fonte diminui só nela
+    caption_always_visible: bool = True  # a legenda nunca some (fica até a próxima página)
     caption_max_words: int = 4
     caption_max_chars: int = 24
-    caption_position: float = 0.70  # centro vertical da legenda, fração da altura
+    # Centro vertical da legenda, fração da altura. No blur_background com
+    # foreground_scale 1.25 a live ocupa a faixa ~30%-70%, então 0.775 põe a
+    # legenda logo abaixo dela.
+    caption_position: float = 0.775
     caption_uppercase: bool = True
     caption_color: str = "#FFFFFF"
-    caption_highlight_color: str = "#FFD400"
+    # "box": retângulo colorido atrás da palavra falada; "text": só pinta a palavra.
+    caption_highlight_style: Literal["box", "text"] = "box"
+    caption_highlight_color: str = "#38BDF8"  # azul claro
+    caption_highlight_text_color: str = "#FFFFFF"  # cor da palavra dentro do retângulo
+    # Espessura do contorno preto das letras, fração do tamanho da fonte (0 = sem contorno).
+    caption_stroke_scale: float = 0.045
 
-    title_enabled: bool = True
+    # Cartela com o título do Claude nos primeiros segundos do corte (desligada:
+    # o título fica só no app, para nomear o corte).
+    title_enabled: bool = False
     title_duration_seconds: float = 3.0
 
     # Logo opcional (PNG com transparência) no canto superior direito do corte.

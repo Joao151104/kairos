@@ -46,11 +46,16 @@ def build_caption_pages(
     max_words: int = 4,
     max_chars: int = 24,
     gap_break: float = GAP_BREAK_SECONDS,
+    always_visible: bool = False,
 ) -> list[CaptionPage]:
     """Agrupa as palavras de [start_time, end_time) em páginas de até
     `max_words` palavras / `max_chars` caracteres. Quebra também em pausa
     longa e em fim de frase. Tempos ficam relativos ao início do clipe e
-    presos a [0, duração]."""
+    presos a [0, duração].
+
+    Com `always_visible`, nunca há quadro sem legenda: a primeira página já
+    aparece no início do clipe e cada página fica até a próxima entrar (a
+    última, até o fim do clipe)."""
     duration = end_time - start_time
     relevant = [w for w in words_in_range(words, start_time, end_time) if _clean(w["word"])]
 
@@ -78,6 +83,11 @@ def build_caption_pages(
 
     pages: list[CaptionPage] = []
     for i, group in enumerate(groups):
+        if always_visible:
+            page_start = 0.0 if i == 0 else group[0].start
+            page_end = groups[i + 1][0].start if i + 1 < len(groups) else duration
+            pages.append(CaptionPage(words=tuple(group), start=page_start, end=max(page_end, group[-1].end)))
+            continue
         page_start = group[0].start
         natural_end = min(group[-1].end + HOLD_AFTER_LAST_WORD, duration)
         # A página só some quando a próxima entra (sem "piscar" entre páginas),

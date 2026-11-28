@@ -1,11 +1,16 @@
 """Renderização do corte final: vertical 9:16 (ou formato original) com
 legenda queimada palavra a palavra, título e logo opcionais.
 
+O vertical tem dois estilos (Settings.vertical_style):
+- blur_background (padrão): a imagem da live inteira (16:9) no centro, sobre
+  ela mesma ampliada, desfocada e escurecida ocupando o fundo;
+- face_crop: recorte 9:16 que acompanha o rosto do pregador (reframe.py).
+
 Pipeline de frames em streaming, sem arquivos intermediários:
 
     ffmpeg (decodifica, fps fixo, rgb24) ──stdout──▶ Python ──stdin──▶ ffmpeg (x264 + áudio original)
                                                     │
-                                                    ├─ recorte seguindo o rosto (reframe.py)
+                                                    ├─ fundo desfocado ou recorte seguindo o rosto
                                                     └─ overlays RGBA pré-renderizados com Pillow
 
 Desenhar em Python (em vez de usar os filtros `subtitles`/`drawtext` do
@@ -34,7 +39,7 @@ from app.pipeline.subtitles import CaptionPage, active_caption, build_caption_pa
 logger = logging.getLogger(__name__)
 
 # Incrementar quando a aparência do render mudar, para invalidar o cache em disco.
-RENDER_VERSION = 1
+RENDER_VERSION = 4
 
 
 class ClipLayout(str, Enum):
@@ -61,16 +66,26 @@ def cache_key(request: RenderRequest, settings: Settings) -> str:
             "vertical_width",
             "vertical_height",
             "render_fps",
+            "vertical_style",
+            "background_blur",
+            "background_opacity",
+            "foreground_scale",
             "reframe_dead_zone",
             "reframe_smoothing",
             "caption_font_weight",
             "caption_font_scale",
             "caption_max_words",
             "caption_max_chars",
+            "caption_max_lines",
+            "caption_always_visible",
             "caption_position",
             "caption_uppercase",
             "caption_color",
+            "caption_highlight_style",
             "caption_highlight_color",
+            "caption_highlight_text_color",
+            "caption_stroke_scale",
+            "caption_font_path",
             "title_enabled",
             "title_duration_seconds",
             "clip_logo_path",
@@ -163,10 +178,16 @@ class CaptionRenderer:
         self.settings = settings
         self.font_size = max(18, round(width * settings.caption_font_scale))
         self.font = _load_font(settings.caption_font_path, self.font_size, settings.caption_font_weight)
-        self.stroke = max(2, round(self.font_size * 0.09))
+        self.stroke = self._stroke_for(self.font_size)
         self.color = _hex_to_rgb(settings.caption_color)
         self.highlight = _hex_to_rgb(settings.caption_highlight_color)
+        self.highlight_text = _hex_to_rgb(settings.caption_highlight_text_color)
+        self.boxed = settings.caption_highlight_style == "box"
+        # Folga do retângulo em volta da palavra destacada.
+        self.box_pad_x = round(self.font_size * 0.16)
+        self.box_pad_y = round(self.font_size * 0.14)
         self._cache: dict[tuple[int, int], Overlay] = {}
+        self._fonts: dict[int, object] = {}
 
     def render(self, pages: list[CaptionPage], page_index: int, word_index: int) -> Overlay:
         key = (page_index, word_index)
@@ -174,36 +195,86 @@ class CaptionRenderer:
             self._cache[key] = self._draw(pages[page_index], word_index)
         return self._cache[key]
 
+    def _fit_font(self, words: list[str], max_width: float):
+        """Maior fonte (até a configurada) em que a página cabe em
+        `caption_max_lines` linhas. No estilo "box" o espaço entre palavras
+        ganha uma folga fixa para o retângulo não encostar nas vizinhas (e a
+        linha não "pular" quando o destaque anda)."""
+        from PIL import Image, ImageDraw
+
+        measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+        size = self.font_size
+        while True:
+            font = self.font if size == self.font_size else self._font_at(size)
+            space = measure.textlength(" ", font=font) + (self.box_pad_x if self.boxed else 0)
+            lines = _wrap_words(measure, words, font, max_width, space)
+            if len(lines) <= self.settings.caption_max_lines or size <= 18:
+                return font, space, lines
+            size = max(18, round(size * 0.92))
+
+    def _stroke_for(self, size: int) -> int:
+        scale = self.settings.caption_stroke_scale
+        return max(1, round(size * scale)) if scale > 0 else 0
+
+    def _font_at(self, size: int):
+        if size not in self._fonts:
+            self._fonts[size] = _load_font(self.settings.caption_font_path, size, self.settings.caption_font_weight)
+        return self._fonts[size]
+
     def _draw(self, page: CaptionPage, active: int) -> Overlay:
         from PIL import Image, ImageDraw
 
         words = [w.text.upper() if self.settings.caption_uppercase else w.text for w in page.words]
-        measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-        space = measure.textlength(" ", font=self.font)
         max_width = self.width * 0.86
-        lines = _wrap_words(measure, words, self.font, max_width, space)
+        font, space, lines = self._fit_font(words, max_width)
+        stroke = self._stroke_for(font.size)
 
-        ascent, descent = self.font.getmetrics()
+        ascent, descent = font.getmetrics()
         line_height = round((ascent + descent) * 1.12)
-        pad = self.stroke * 2
+        pad = self.stroke * 2 + (self.box_pad_x if self.boxed else 0)
         box_w = round(max_width) + pad * 2
         box_h = line_height * len(lines) + pad * 2
 
         image = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
         for line_no, indices in enumerate(lines):
-            line_width = sum(draw.textlength(words[i], font=self.font) for i in indices) + space * (len(indices) - 1)
+            line_width = sum(draw.textlength(words[i], font=font) for i in indices) + space * (len(indices) - 1)
             cursor = (box_w - line_width) / 2
             y = pad + line_no * line_height
             for i in indices:
-                fill = self.highlight if i == active else self.color
+                word_width = draw.textlength(words[i], font=font)
+                if i == active and self.boxed:
+                    # Retângulo do tamanho da "tinta" da palavra (textbbox), não da
+                    # caixa da linha — assim fica justo em maiúsculas e minúsculas.
+                    left, top, right, bottom = draw.textbbox((cursor, y), words[i], font=font)
+                    draw.rounded_rectangle(
+                        (
+                            left - self.box_pad_x,
+                            top - self.box_pad_y,
+                            right + self.box_pad_x,
+                            bottom + self.box_pad_y,
+                        ),
+                        radius=round(font.size * 0.18),
+                        fill=self.highlight,
+                    )
+                    fill = self.highlight_text
+                else:
+                    fill = self.highlight if i == active else self.color
+                # O contorno vale também para a palavra destacada (dentro do retângulo).
                 draw.text(
-                    (cursor, y), words[i], font=self.font, fill=fill, stroke_width=self.stroke, stroke_fill=(0, 0, 0)
+                    (cursor, y),
+                    words[i],
+                    font=font,
+                    fill=fill,
+                    stroke_width=stroke,
+                    stroke_fill=(0, 0, 0),
                 )
-                cursor += draw.textlength(words[i], font=self.font) + space
+                cursor += word_width + space
 
+        # Ancorada pelo topo: caption_position é o centro de uma página de uma
+        # linha; páginas de duas linhas crescem para baixo, sem subir na live.
         x = (self.width - box_w) // 2
-        y = round(self.height * self.settings.caption_position - box_h / 2)
+        y = round(self.height * self.settings.caption_position - (line_height + pad * 2) / 2)
         return _to_overlay(image, x, y)
 
 
@@ -249,6 +320,64 @@ def render_logo(path: Path, width: int) -> Overlay | None:
     return _to_overlay(logo, width - target_w - margin, margin)
 
 
+# ---------------------------------------------------------------- composição vertical
+
+
+@dataclass(frozen=True)
+class BlurBackgroundLayout:
+    """Geometria pré-calculada do estilo blur_background (vale para todos os frames)."""
+
+    out_w: int
+    out_h: int
+    fg_w: int
+    fg_h: int
+    fg_y: int
+    fg_crop: tuple[int, int, int, int]  # (x, y, w, h) da live no frame decodificado
+    bg_crop: tuple[int, int, int, int]  # (x, y, w, h) no frame decodificado: recorte com o aspecto do corte
+    small: tuple[int, int]  # tamanho reduzido em que o fundo é desfocado (desfocar pequeno é barato)
+    sigma: float
+    opacity: float
+
+
+def blur_background_layout(dec_w: int, dec_h: int, out_w: int, out_h: int, settings: Settings) -> BlurBackgroundLayout:
+    scale = max(1.0, settings.foreground_scale)
+    fg_w = out_w
+    fg_h = min(out_h, _even(out_w * scale * dec_h / dec_w))
+    # Live maior que a largura do corte: recorta as laterais (centralizado) antes
+    # de redimensionar, mantendo o aspecto original.
+    fg_crop = (0, 0, dec_w, dec_h) if scale == 1.0 else crop_box(dec_w, dec_h, 0.5, out_aspect=fg_w / fg_h)
+    bg_crop = crop_box(dec_w, dec_h, 0.5, out_aspect=out_w / out_h)
+    blur_scale = 8  # o fundo é desfocado em 1/8 da resolução e ampliado de volta
+    small = (max(2, out_w // blur_scale), max(2, out_h // blur_scale))
+    return BlurBackgroundLayout(
+        out_w=out_w,
+        out_h=out_h,
+        fg_w=fg_w,
+        fg_h=fg_h,
+        fg_y=(out_h - fg_h) // 2,
+        fg_crop=fg_crop,
+        bg_crop=bg_crop,
+        small=small,
+        sigma=max(0.5, settings.background_blur * out_w / blur_scale),
+        opacity=min(1.0, max(0.0, settings.background_opacity)),
+    )
+
+
+def compose_blur_background(frame: np.ndarray, layout: BlurBackgroundLayout) -> np.ndarray:
+    import cv2
+
+    x, y, cw, ch = layout.bg_crop
+    background = cv2.resize(frame[y : y + ch, x : x + cw], layout.small, interpolation=cv2.INTER_AREA)
+    background = cv2.GaussianBlur(background, (0, 0), layout.sigma)
+    background = cv2.resize(background, (layout.out_w, layout.out_h), interpolation=cv2.INTER_LINEAR)
+    out = cv2.convertScaleAbs(background, alpha=layout.opacity)
+
+    fx, fy, fw, fh = layout.fg_crop
+    foreground = cv2.resize(frame[fy : fy + fh, fx : fx + fw], (layout.fg_w, layout.fg_h), interpolation=cv2.INTER_AREA)
+    out[layout.fg_y : layout.fg_y + layout.fg_h, : layout.fg_w] = foreground
+    return out
+
+
 # ---------------------------------------------------------------- render
 
 
@@ -287,7 +416,12 @@ def render_clip(
 
     src_w, src_h = probe_display_size(request.video_path)
     dec_w, dec_h = _decode_size(src_w, src_h, request.layout, settings)
-    if request.layout == ClipLayout.VERTICAL:
+    blur_layout: BlurBackgroundLayout | None = None
+    track = [(0.0, 0.5)]
+    if request.layout == ClipLayout.VERTICAL and settings.vertical_style == "blur_background":
+        out_w, out_h = settings.vertical_width, settings.vertical_height
+        blur_layout = blur_background_layout(dec_w, dec_h, out_w, out_h, settings)
+    elif request.layout == ClipLayout.VERTICAL:
         out_w, out_h = settings.vertical_width, settings.vertical_height
         samples = detect_face_samples(
             request.video_path,
@@ -300,7 +434,6 @@ def render_clip(
         track = smooth_track(samples, dead_zone=settings.reframe_dead_zone, smoothing=settings.reframe_smoothing)
     else:
         out_w, out_h = dec_w, dec_h
-        track = [(0.0, 0.5)]
 
     pages = (
         build_caption_pages(
@@ -309,6 +442,7 @@ def render_clip(
             request.end_time,
             max_words=settings.caption_max_words,
             max_chars=settings.caption_max_chars,
+            always_visible=settings.caption_always_visible,
         )
         if request.burn_subtitles
         else []
@@ -397,7 +531,9 @@ def render_clip(
                 frame = np.frombuffer(buf, dtype=np.uint8).reshape(dec_h, dec_w, 3)
                 t = index / fps
 
-                if request.layout == ClipLayout.VERTICAL:
+                if blur_layout is not None:
+                    out = compose_blur_background(frame, blur_layout)
+                elif request.layout == ClipLayout.VERTICAL:
                     x, y, cw, ch = crop_box(dec_w, dec_h, position_at(track, t), out_aspect=out_w / out_h)
                     out = cv2.resize(frame[y : y + ch, x : x + cw], (out_w, out_h), interpolation=cv2.INTER_LINEAR)
                 else:
@@ -434,7 +570,12 @@ def render_clip(
 
     logger.info(
         "clip_rendered",
-        extra={"layout": request.layout.value, "frames": index, "caption_states": len(captions._cache)},
+        extra={
+            "layout": request.layout.value,
+            "style": settings.vertical_style,
+            "frames": index,
+            "caption_states": len(captions._cache),
+        },
     )
     if on_progress:
         on_progress(1.0)

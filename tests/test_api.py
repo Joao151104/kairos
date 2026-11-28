@@ -174,7 +174,8 @@ def test_render_flow_queue_progress_download_and_cache(client, transcribed_video
     db.commit()
     url = f"/videos/{transcribed_video.id}/segments/{seg.id}/renders"
 
-    job = client.post(url, json={"layout": "vertical"}).json()
+    # A cartela de título é opcional (padrão: sem); aqui ela é pedida explicitamente.
+    job = client.post(url, json={"layout": "vertical", "title": True}).json()
     assert job["status"] == "queued" and job["download_url"] is None
 
     assert process_available("render") == 1
@@ -191,7 +192,7 @@ def test_render_flow_queue_progress_download_and_cache(client, transcribed_video
     assert "vertical" in download.headers["content-disposition"]
 
     # mesmo pedido de novo: novo job, mas o arquivo vem do cache (sem renderizar)
-    again = client.post(url, json={"layout": "vertical"}).json()
+    again = client.post(url, json={"layout": "vertical", "title": True}).json()
     process_available("render")
     assert client.get(f"/jobs/{again['id']}").json()["status"] == "succeeded"
     assert len(fake_render) == 1
