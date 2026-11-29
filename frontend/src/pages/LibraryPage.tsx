@@ -183,7 +183,7 @@ function EmptyLibrary() {
   const steps = [
     { icon: AudioLines, title: "Transcreve", text: "Whisper com timestamp por palavra, rodando na sua máquina." },
     { icon: Sparkles, title: "Escolhe", text: "Um funil local reduz ~300 trechos a 30 e o Claude compara os finalistas." },
-    { icon: Clapperboard, title: "Corta", text: "Reels 9:16 com o pregador enquadrado, legenda e título." },
+    { icon: Clapperboard, title: "Corta", text: "Reels 9:16 com a live no centro, fundo desfocado e legenda palavra a palavra." },
   ];
   return (
     <div className="mx-auto max-w-3xl py-10 text-center">
@@ -195,7 +195,7 @@ function EmptyLibrary() {
       </h1>
       <p className="mx-auto mt-4 max-w-xl text-zinc-400">
         Envie a gravação do culto e o Kairos devolve os trechos com mais potencial para Reels e Shorts — já
-        recortados na vertical, legendados e com título.
+        recortados na vertical e legendados.
       </p>
       <div className="mt-10">
         <DropZone />

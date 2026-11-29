@@ -89,8 +89,8 @@ export const RENDER_VARIANTS: RenderVariant[] = [
   {
     id: "reels",
     label: "Reels / Shorts 9:16",
-    description: "1080×1920, enquadra o rosto, legenda palavra a palavra e título",
-    body: { layout: "vertical", subtitles: "burned", title: true },
+    description: "1080×1920, live 16:9 no centro com fundo desfocado e legenda palavra a palavra",
+    body: { layout: "vertical", subtitles: "burned", title: false },
   },
   {
     id: "original_subs",
@@ -110,6 +110,7 @@ export function renderJobFor(jobs: Job[], segment: Segment, variant: RenderVaria
         j.segment_id === segment.id &&
         j.params.layout === variant.body.layout &&
         j.params.subtitles === variant.body.subtitles &&
+        (j.params.title ?? false) === variant.body.title &&
         j.params.start_time === segment.start_time &&
         j.params.end_time === segment.end_time,
     )
