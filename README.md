@@ -6,7 +6,7 @@
 
 > *Kairos* (grego): o momento certo.
 
-**Transforma a gravação de um culto (1h30 de vídeo) em cortes verticais prontos para Reels/Shorts**, com o pregador enquadrado, legenda palavra a palavra e título — escolhidos por um funil que só chama o LLM no final.
+**Transforma a gravação de um culto (1h30 de vídeo) em cortes verticais prontos para Reels/Shorts**, com a live no centro sobre um fundo desfocado e legenda palavra a palavra — escolhidos por um funil que só chama o LLM no final.
 
 <!-- Coloque aqui um GIF curto (≤ 15 s): escolher vídeo → funil → baixar o Reels. -->
 <!-- ![demo](demo.gif) -->
@@ -22,7 +22,7 @@ flowchart LR
     F1 -->|~150| F2[Score local<br/>8 heurísticas + energia do áudio]
     F2 -->|~60| F3[Diversidade<br/>embeddings + MMR]
     F3 -->|~30| C[Claude<br/>1 chamada comparativa]
-    C -->|5| R[Render 9:16<br/>rosto + legenda + título]
+    C -->|5| R[Render 9:16<br/>fundo desfocado + legenda]
 ```
 
 A ideia central é **gastar LLM só onde ele faz diferença**: as etapas baratas e locais (filtros, heurísticas, embeddings) reduzem 300 candidatos para 30, e o Claude recebe todos de uma vez para **comparar** e escolher os 5 melhores com título e justificativa. Antes eram ~300 chamadas individuais; hoje é **uma**.
@@ -33,7 +33,7 @@ Cada segmento descartado guarda o motivo (`rejection_reason`), e o app mostra na
 
 | | |
 |---|---|
-| **Corte vertical 9:16** | Detecção de rosto (YuNet/OpenCV) amostrada a 2 fps → trilha suavizada com filtro de mediana + "câmera virtual" com zona morta e EMA (sem tremer). Legenda palavra a palavra e título desenhados em Python (Pillow) e enviados ao ffmpeg por pipe — funciona com qualquer build do ffmpeg, inclusive os sem `libass`. |
+| **Corte vertical 9:16** | Por padrão, a imagem da live inteira (16:9) no centro, sobre ela mesma ampliada, desfocada e escurecida — o desfoque é feito em 1/8 da resolução, barato por frame. Legenda em Poppins com um retângulo azul atrás da palavra falada. Alternativa (`VERTICAL_STYLE=face_crop`): detecção de rosto (YuNet/OpenCV) amostrada a 2 fps → trilha suavizada com filtro de mediana + "câmera virtual" com zona morta e EMA (sem tremer). Legenda palavra a palavra (e, opcional, `TITLE_ENABLED=true`, uma cartela com o título do Claude) desenhadas em Python (Pillow) e enviados ao ffmpeg por pipe — funciona com qualquer build do ffmpeg, inclusive os sem `libass`. |
 | **Fila de jobs persistente** | SQLite, sem Redis: reserva atômica (`UPDATE … RETURNING`), filas separadas para pipeline pesado e render, retry, deduplicação e recuperação de jobs interrompidos quando o app reinicia. |
 | **Tempo real** | Server-Sent Events com status, progresso da transcrição e do render (com fallback para polling). |
 | **Ranking plugável** | `RANKER_BACKEND=cli` usa a CLI do Claude Code (login da assinatura, sem crédito de API); `api` usa o SDK `anthropic` com saída estruturada (JSON Schema) — mesmo prompt, schema e validação. |
