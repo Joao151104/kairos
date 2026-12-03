@@ -1,13 +1,6 @@
-"""Filtros básicos locais — etapa 2 do funil hierárquico (300 -> ~150).
+"""Filtros básicos (~300 -> ~150): duração, pouca fala e saudação genérica.
 
-Remove só o obviamente ruim (duração fora da faixa, quase sem fala, saudação
-genérica pura e curta). Barato, local, sem LLM. Frases como "como vimos
-anteriormente" ou aberturas com "e então..."/"porque..." NÃO removem o
-segmento aqui — isso vira penalização suave no local scoring (etapa 3), para
-não arriscar recall de bons cortes (ver app/pipeline/rank.py).
-
-Lógica pura sobre segmentos e palavras com timestamp — sem I/O — para ser
-fácil de testar isoladamente (ver tests/test_basic_filters.py).
+Aberturas como "e então..." não removem aqui, só perdem pontos no score local.
 """
 
 import logging
@@ -16,9 +9,7 @@ from typing import Protocol
 
 logger = logging.getLogger(__name__)
 
-# Só dispara quando o segmento inteiro é curto E dominado por uma dessas
-# frases — uma saudação dentro de um trecho maior com substância não é afetada
-# (ver is_generic_opening_only).
+# só remove se o trecho for curto e for basicamente a saudação
 GENERIC_OPENING_PATTERNS = [
     r"\bbom dia\b",
     r"\bboa noite\b",
@@ -45,9 +36,7 @@ def is_duration_out_of_bounds(duration: float, *, min_duration: float, max_durat
 
 
 def speech_ratio(start: float, end: float, words: list[dict]) -> float | None:
-    """Fração de [start, end] coberta por palavras faladas, a partir da lista
-    completa de palavras (com start/end) da transcrição. None se nenhuma
-    palavra da transcrição cai dentro da janela (caller decide como tratar)."""
+    # None se nenhuma palavra cai na janela
     duration = end - start
     if duration <= 0:
         return None
@@ -61,9 +50,6 @@ def speech_ratio(start: float, end: float, words: list[dict]) -> float | None:
 
 
 def is_generic_opening_only(text: str, *, max_words: int) -> bool:
-    """True quando o texto é curto (<= max_words) E casa com um padrão de
-    saudação/abertura genérica — não penaliza a frase quando ela é só uma
-    parte de um trecho maior com conteúdo próprio."""
     word_count = len(text.split())
     if word_count == 0 or word_count > max_words:
         return False
@@ -79,8 +65,6 @@ def basic_filter_reason(
     min_speech_ratio: float,
     generic_opening_max_words: int,
 ) -> str | None:
-    """Motivo de rejeição (str) se o segmento deve ser removido pelos filtros
-    básicos, ou None se ele sobrevive."""
     duration = segment.end_time - segment.start_time
     if is_duration_out_of_bounds(duration, min_duration=min_segment_duration, max_duration=max_segment_duration):
         return "duration_out_of_bounds"
@@ -105,8 +89,6 @@ def apply_basic_filters(
     min_speech_ratio: float,
     generic_opening_max_words: int,
 ) -> tuple[list[SegmentLike], list[tuple[SegmentLike, str]]]:
-    """Separa segmentos em (sobreviventes, [(removido, motivo), ...]). Não faz
-    I/O nem toca no banco — quem chama decide o que persistir."""
     survivors: list[SegmentLike] = []
     rejected: list[tuple[SegmentLike, str]] = []
 

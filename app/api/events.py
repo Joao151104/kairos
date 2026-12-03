@@ -1,6 +1,4 @@
-"""Server-Sent Events: o front abre um EventSource por vídeo e recebe um
-snapshot {video, jobs} sempre que algo muda (status, progresso da
-transcrição, progresso de render) — substitui o polling a cada 3 s."""
+"""SSE: um EventSource por vídeo, com o snapshot {video, jobs} a cada mudança."""
 
 import asyncio
 import json

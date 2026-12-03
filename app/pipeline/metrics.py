@@ -1,6 +1,4 @@
-"""Métricas por vídeo (tempo de cada etapa, uso/custo do LLM), persistidas em
-`video.pipeline_metrics` para aparecerem na tela "Como os cortes foram
-escolhidos" e no README ("1h30 de culto em X min, custo Y")."""
+"""Tempo de cada etapa e custo do LLM, salvos em video.pipeline_metrics."""
 
 import logging
 from contextlib import contextmanager
@@ -10,7 +8,7 @@ from app.models.video import Video
 
 
 def _update(video: Video, section: str, values: dict) -> None:
-    # Reatribui o dict inteiro: colunas JSON do SQLAlchemy não rastreiam mutação in-place.
+    # reatribui o dict: coluna JSON não detecta mutação in-place
     metrics = dict(video.pipeline_metrics or {})
     metrics[section] = {**metrics.get(section, {}), **values}
     video.pipeline_metrics = metrics
@@ -18,8 +16,7 @@ def _update(video: Video, section: str, values: dict) -> None:
 
 @contextmanager
 def track_step(video: Video, step: str, logger: logging.Logger, **extra):
-    """log_duration + grava a duração (ms) em pipeline_metrics.steps[step].
-    Não faz commit — fica para o commit natural da etapa."""
+    # não faz commit
     with log_duration(logger, step, video_id=str(video.id), **extra) as timing:
         yield timing
     _update(video, "steps", {step: timing.ms})

@@ -28,7 +28,7 @@ const REJECTION_REASON_LABEL: Record<string, string> = {
   not_selected_by_claude: "Não ficou entre os melhores",
 };
 
-/** Motivos com id (ex.: "redundant_with:<uuid>") são agrupados pelo prefixo. */
+// agrupa pelo prefixo (redundant_with:<uuid>)
 export function rejectionLabel(reason: string): string {
   const key = reason.split(":")[0];
   return REJECTION_REASON_LABEL[key] ?? key;

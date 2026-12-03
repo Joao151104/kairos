@@ -10,7 +10,7 @@ export function App() {
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-30 border-b border-white/[.06] bg-zinc-950/70 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link to="/" aria-label="Kairos — início">
+          <Link to="/" aria-label="Kairos: início">
             <Logo />
           </Link>
           <ImportButton />

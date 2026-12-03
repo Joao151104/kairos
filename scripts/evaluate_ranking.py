@@ -7,8 +7,7 @@ Formato do gabarito (ver scripts/ground_truth.example.json):
     [{"video_id": "<uuid do vídeo no app>", "label": "Culto 12/10",
       "human_clips": [{"start": 812.0, "end": 870.5}, ...]}]
 
-Lê do banco configurado (DATABASE_URL / padrão do app) os segmentos com
-status SELECTED de cada vídeo — então rode o funil antes ("Pontuar segmentos").
+Usa os segmentos SELECTED do banco, então rode o funil antes.
 """
 
 import argparse

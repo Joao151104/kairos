@@ -40,17 +40,11 @@ class Video(Base):
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # Fração 0.0-1.0 de progresso da transcrição (ver app/pipeline/transcribe.py).
-    # Só tem sentido enquanto status == TRANSCRIBING; None antes de começar.
+    # só durante TRANSCRIBING
     transcription_progress: Mapped[float | None] = mapped_column(Float, nullable=True)
 
-    # Contagens do funil de seleção hierárquico (ver app/pipeline/rank.py):
-    # {totalSegments, afterBasicFilters, afterLocalScoring, afterDiversity,
-    #  sentToClaude, finalClips}. Preenchido ao final de score_and_rank_video.
     selection_funnel: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
-    # Duração de cada etapa (ms) e uso/custo do LLM — ver app/pipeline/metrics.py.
-    # {"steps": {"transcribe_audio": 812345.2, ...}, "llm": {"cost_usd": 0.03, ...}}
     pipeline_metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

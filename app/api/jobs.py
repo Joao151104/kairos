@@ -20,8 +20,7 @@ router = APIRouter(tags=["jobs"])
 
 @router.get("/system")
 def system_info():
-    """O que este ambiente suporta — o front usa para escolher entre o
-    seletor nativo do macOS e o upload pelo navegador."""
+    # o front usa para decidir entre o Finder e o upload pelo navegador
     return {"native_picker": native_picker_available()}
 
 
@@ -71,7 +70,7 @@ def download_job_result(job_id: uuid.UUID, db: Session = Depends(get_db)):
 
     path = get_settings().clips_dir / job.result["file"]
     if not path.is_file():
-        raise HTTPException(status_code=410, detail="O arquivo expirou — peça a renderização de novo")
+        raise HTTPException(status_code=410, detail="O arquivo expirou, gere o corte de novo")
 
     segment = db.get(Segment, job.segment_id) if job.segment_id else None
     return FileResponse(

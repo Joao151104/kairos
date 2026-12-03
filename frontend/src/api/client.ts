@@ -1,5 +1,4 @@
-// Toda chamada passa por /api: em dev o Vite repassa para o FastAPI e no Docker
-// quem faz isso é o nginx — o backend não sabe que o prefixo existe.
+// Em dev o Vite repassa /api para o FastAPI; no Docker, o nginx.
 const API_PREFIX = "/api";
 
 export function apiUrl(path: string): string {
@@ -38,8 +37,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
   return (await res.json()) as T;
 }
 
-/** Upload com progresso (fetch ainda não expõe progresso de envio). O arquivo vai
- * cru no corpo, sem multipart: o servidor grava direto no disco enquanto recebe. */
+// XHR porque o fetch não dá progresso de envio. Corpo cru, sem multipart.
 export function uploadWithProgress<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

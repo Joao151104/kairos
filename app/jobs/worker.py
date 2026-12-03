@@ -1,8 +1,4 @@
-"""Workers em thread que consomem a fila persistente (app/jobs/queue.py).
-
-Um thread por "lane": `pipeline` (transcrição/scoring — pesado, um de cada
-vez para não estourar RAM com Whisper + embeddings) e `render` (cortes).
-"""
+"""Uma thread por lane: `pipeline` (um job por vez, por causa da RAM) e `render`."""
 
 import logging
 import threading
@@ -32,7 +28,7 @@ def run_one(db: Session, job: Job) -> None:
     try:
         with log_duration(logger, f"job_{job.type.value}", job_id=str(job.id), video_id=str(job.video_id)):
             result = handler(db, job, report_progress)
-    except Exception as exc:  # noqa: BLE001 — job nunca derruba o worker
+    except Exception as exc:  # noqa: BLE001
         db.rollback()
         queue.mark_failed_or_retry(db, job, str(exc) or exc.__class__.__name__)
         return
@@ -40,8 +36,7 @@ def run_one(db: Session, job: Job) -> None:
 
 
 def process_available(lane: str, session_factory: Callable[[], Session] = SessionLocal) -> int:
-    """Processa tudo que estiver na fila da lane e retorna quantos jobs rodou
-    (também usado nos testes, sem threads)."""
+    # usado direto nos testes, sem threads
     processed = 0
     while True:
         db = session_factory()
@@ -85,7 +80,7 @@ class JobWorker:
         while not self._stop.is_set():
             try:
                 processed = process_available(lane, self.session_factory)
-            except Exception:  # noqa: BLE001 — erro de infraestrutura (ex.: banco travado): tenta de novo
+            except Exception:  # noqa: BLE001
                 logger.exception("job_worker_loop_error", extra={"lane": lane})
                 processed = 0
             if processed == 0:

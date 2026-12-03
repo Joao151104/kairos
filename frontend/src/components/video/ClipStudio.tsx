@@ -25,7 +25,6 @@ export function ClipStudio({ video, clip, jobs }: { video: VideoDetail; clip: Se
   const endRef = useRef(clip.end_time);
   endRef.current = clip.end_time;
 
-  // Posiciona o player no início do trecho (e de novo quando o início é ajustado).
   useEffect(() => {
     const el = playerRef.current;
     if (!el) return;
@@ -187,7 +186,7 @@ const VARIANT_ICON = { reels: Smartphone, original_subs: MonitorPlay } as const;
 function ExportPanel({ video, clip, jobs }: { video: VideoDetail; clip: Segment; jobs: Job[] }) {
   const render = useRenderClip(video.id);
   const toast = useToast();
-  // Querystring só para o navegador não reaproveitar um download de antes do ajuste.
+  // evita o navegador reaproveitar o download de antes do ajuste
   const bust = `?t=${clip.start_time}-${clip.end_time}`;
 
   const start = (variant: RenderVariant) =>

@@ -1,5 +1,4 @@
-"""Regras de negócio de vídeos/segmentos/cortes — as rotas (app/api) só
-validam entrada, chamam um serviço e serializam a saída."""
+"""Regras de negócio de vídeos, segmentos e cortes."""
 
 import logging
 import shutil
@@ -25,8 +24,6 @@ ALLOWED_EXTENSIONS = {".mp4", ".mov"}
 
 
 class ServiceError(Exception):
-    """Erro de regra de negócio com o status HTTP sugerido para a rota."""
-
     def __init__(self, message: str, status_code: int = 400):
         super().__init__(message)
         self.status_code = status_code
@@ -53,7 +50,6 @@ def _register_video(db: Session, *, video_id: uuid.UUID, filename: str, file_pat
 
 
 def new_upload_destination(filename: str) -> tuple[uuid.UUID, Path]:
-    """Valida o nome e reserva o caminho onde o arquivo enviado vai ser gravado."""
     suffix = _validate_extension(filename)
     video_id = uuid.uuid4()
     return video_id, get_settings().videos_dir / f"{video_id}{suffix}"
@@ -72,8 +68,6 @@ def create_from_upload(db: Session, filename: str, stream: BinaryIO) -> Video:
 
 
 def retry_ingest(db: Session, video: Video) -> Job:
-    """Reenfileira a ingestão (áudio + transcrição) de um vídeo que falhou —
-    ex.: o download do modelo do Whisper caiu na primeira execução."""
     if video.status != VideoStatus.FAILED:
         raise ServiceError("Só dá para reprocessar um vídeo cuja ingestão falhou", status_code=409)
     if not Path(video.file_path).is_file():
@@ -86,17 +80,16 @@ def retry_ingest(db: Session, video: Video) -> Job:
 
 
 def prompt_native_file_picker() -> Path | None:
-    """Diálogo nativo do macOS (Finder) via AppleScript. O vídeo NÃO é copiado:
-    o pipeline lê direto do caminho original (vídeos de culto têm GBs)."""
+    # o vídeo não é copiado, o pipeline lê do caminho original
     if not native_picker_available():
-        raise ServiceError("Seletor nativo só está disponível no macOS — use o upload.", status_code=501)
+        raise ServiceError("O seletor nativo só existe no macOS, use o upload.", status_code=501)
     script = (
         'POSIX path of (choose file with prompt "Selecione o vídeo do culto" '
         'of type {"mp4", "public.mpeg-4", "mov", "com.apple.quicktime-movie"})'
     )
     result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
     if result.returncode != 0:
-        if "-128" in result.stderr:  # usuário clicou em "Cancelar"
+        if "-128" in result.stderr:  # cancelado
             return None
         logger.error("native_file_picker_failed", extra={"stderr": result.stderr.strip()})
         raise ServiceError("Não foi possível abrir o seletor de arquivos do sistema", status_code=500)
@@ -113,9 +106,7 @@ def create_from_path(db: Session, path: Path) -> Video:
 
 
 def delete_video(db: Session, video: Video) -> None:
-    """Remove o vídeo e dependentes (cascade). Só apaga o arquivo original se
-    ele foi copiado para a pasta do app (upload); vídeos escolhidos no Finder
-    nunca são tocados. Cortes renderizados em cache também são apagados."""
+    # só apaga o arquivo original se ele veio por upload
     settings = get_settings()
 
     video_path = Path(video.file_path)
@@ -144,8 +135,6 @@ def request_scoring(db: Session, video: Video) -> tuple[Job, int]:
 
 
 def update_segment_time(db: Session, video: Video, segment: Segment, start_time: float, end_time: float) -> Segment:
-    """Ajuste fino de início/fim (nudge). Recalcula o texto a partir das
-    palavras da transcrição no novo intervalo."""
     if end_time <= start_time:
         raise ServiceError("end_time precisa ser maior que start_time")
     if video.duration_seconds is not None and end_time > video.duration_seconds:
@@ -166,7 +155,6 @@ def update_segment_time(db: Session, video: Video, segment: Segment, start_time:
 def request_render(db: Session, video: Video, segment: Segment, params: dict) -> Job:
     if video.status != VideoStatus.TRANSCRIBED:
         raise ServiceError("O vídeo ainda não terminou de ser transcrito", status_code=409)
-    # start/end entram nos params para que um nudge depois do pedido gere um
-    # job novo, em vez de reaproveitar o job (deduplicado) do recorte antigo.
+    # start/end nos params: depois de um nudge o job não é reaproveitado
     params = {**params, "start_time": segment.start_time, "end_time": segment.end_time}
     return queue.enqueue(db, JobType.RENDER_CLIP, video.id, segment_id=segment.id, params=params)

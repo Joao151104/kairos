@@ -1,5 +1,4 @@
-// Regras puras que traduzem o estado do backend para o que a tela mostra.
-// Ficam isoladas (sem React) para serem testadas — ver pipeline.test.ts.
+// Traduz o estado do backend para o que a tela mostra.
 import type { Job, RenderRequest, Segment, Video } from "../api/types";
 
 export type Phase =
@@ -20,7 +19,6 @@ export function isActiveJob(job: Pick<Job, "status">): boolean {
   return job.status === "queued" || job.status === "running";
 }
 
-/** Job mais recente de um tipo (a lista pode vir em qualquer ordem). */
 export function latestJob(jobs: Job[], type: Job["type"]): Job | undefined {
   return jobs
     .filter((j) => j.type === type)
@@ -34,11 +32,10 @@ export function derivePhase(video: Pick<Video, "status">, segments: Segment[], s
   if (segments.length === 0) return "ready";
   const pending = segments.filter((s) => s.status === "pending_scoring").length;
   if (pending === 0) return "done";
-  // Parte já resolvida mas sem job ativo: seleção interrompida — o usuário pode retomar.
+  // tem resultado mas nenhum job ativo: a seleção foi interrompida
   return "pending";
 }
 
-/** Progresso geral da ingestão (0–1) para a barra do card. */
 export function ingestProgress(video: Pick<Video, "status" | "transcription_progress">): number | null {
   switch (video.status) {
     case "uploaded":
@@ -52,7 +49,6 @@ export function ingestProgress(video: Pick<Video, "status" | "transcription_prog
   }
 }
 
-/** Chegou à final (comparação do Claude), tenha sido escolhido ou não. */
 export function isFinalist(segment: Pick<Segment, "status" | "rejection_reason">): boolean {
   return segment.status === "sent_to_claude" || segment.rejection_reason === "not_selected_by_claude";
 }
@@ -63,8 +59,7 @@ export type StageState = "done" | "running" | "pending";
 
 export const LIVE_STAGES = ["Filtros básicos", "Pontuação local", "Diversidade", "Decisão do Claude"] as const;
 
-/** Cada etapa do funil (app/pipeline/rank.py) commita num ponto diferente, o que
- * permite inferir em que etapa a seleção está só olhando os segmentos. */
+// cada etapa do funil grava num ponto diferente, então dá para saber a etapa pelos segmentos
 export function liveStageStates(segments: Segment[]): StageState[] {
   const filtered = segments.some((s) => s.status === "filtered_out");
   const scored = segments.some((s) => s.local_score !== null);
@@ -100,8 +95,7 @@ export const RENDER_VARIANTS: RenderVariant[] = [
   },
 ];
 
-/** Último render de um corte numa variante — ignorando renders de um recorte
- * antigo (feitos antes de um ajuste de início/fim). */
+// ignora renders feitos antes de um ajuste de início/fim
 export function renderJobFor(jobs: Job[], segment: Segment, variant: RenderVariant): Job | undefined {
   return jobs
     .filter(
@@ -124,8 +118,7 @@ export interface Paragraph {
   text: string;
 }
 
-/** Agrupa as palavras com timestamp em parágrafos de algumas frases — o Whisper
- * devolve tudo num bloco só; isso é só formatação de leitura. */
+// o Whisper devolve um bloco só; separa em parágrafos para ler melhor
 export function paragraphsFromWords(
   words: { word: string; start: number }[],
   sentencesPerParagraph = 4,

@@ -13,9 +13,9 @@ if TYPE_CHECKING:
 
 
 class JobType(str, enum.Enum):
-    INGEST = "ingest"  # extração de áudio + transcrição
-    SCORE = "score"  # funil de seleção (filtros -> scoring -> diversidade -> Claude)
-    RENDER_CLIP = "render_clip"  # corte final (vertical/legendado)
+    INGEST = "ingest"
+    SCORE = "score"
+    RENDER_CLIP = "render_clip"
 
 
 class JobStatus(str, enum.Enum):
@@ -26,9 +26,7 @@ class JobStatus(str, enum.Enum):
 
 
 class Job(Base):
-    """Trabalho em background persistido no banco — sobrevive a reinícios do
-    processo (ver app/jobs/). `lane` separa filas independentes para que um
-    render rápido não espere uma transcrição de 40 minutos terminar."""
+    # lanes separadas para um render não esperar uma transcrição longa
 
     __tablename__ = "jobs"
 
@@ -50,8 +48,7 @@ class Job(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
-    # default em Python (com microssegundos) para a ordem FIFO da fila ser estável;
-    # o CURRENT_TIMESTAMP do SQLite só tem resolução de segundos.
+    # CURRENT_TIMESTAMP do SQLite só tem segundos; a fila precisa de ordem estável
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
     )

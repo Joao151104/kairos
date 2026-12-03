@@ -1,9 +1,4 @@
-"""Extração de áudio e metadados de vídeos brutos (.mp4/.mov) via ffmpeg/ffprobe.
-
-Tudo aqui roda via subprocess chamando os binários ffmpeg/ffprobe, que fazem
-streaming do arquivo em disco — nada do vídeo/áudio é carregado inteiro em
-memória Python, o que importa porque os cultos costumam ter 1h30-2h.
-"""
+"""Extração de áudio e metadados com ffmpeg/ffprobe."""
 
 import json
 import logging
@@ -56,7 +51,6 @@ def probe_video_metadata(video_path: Path) -> VideoMetadata:
 
 
 def extract_audio(video_path: Path, output_wav_path: Path) -> None:
-    """Extrai o áudio do MP4 em WAV mono 16kHz (formato esperado pelo Whisper)."""
     output_wav_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "ffmpeg",
@@ -84,17 +78,7 @@ def preprocess_audio(
     lowpass_freq: int = 8000,
     apply_loudnorm: bool = True,
 ) -> None:
-    """Reduz reverb/ruído de ambiente e normaliza volume antes da transcrição.
-
-    Isolada e configurável de propósito, para comparar a transcrição com e sem
-    essa etapa (desligada por padrão: em teste real piorou o resultado).
-
-    - highpass/lowpass: corta frequências fora da faixa de voz humana, o que reduz
-      parte da energia de reverb/ruído de ambiente sem exigir modelo dedicado.
-    - afftdn: redução de ruído espectral do próprio ffmpeg (evita dependência pesada
-      como `noisereduce`, que exigiria carregar o áudio inteiro em memória).
-    - loudnorm: normalização de volume (EBU R128) para evitar clipping ou áudio baixo.
-    """
+    """highpass/lowpass + afftdn + loudnorm. Desligado por padrão."""
     filters = [f"highpass=f={highpass_freq}", f"lowpass=f={lowpass_freq}"]
     if denoise:
         filters.append("afftdn=nr=12")
@@ -121,11 +105,6 @@ def preprocess_audio(
 
 
 def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
-    """Orquestra: extração de áudio -> pré-processamento -> transcrição.
-
-    Roda como job da fila (app/jobs). Qualquer exceção em qualquer etapa marca
-    o vídeo como `failed` com o erro salvo e é repassada para o job.
-    """
     from app.config import get_settings
     from app.pipeline.transcribe import run_transcription
 
@@ -150,9 +129,6 @@ def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
         with track_step(video, "extract_audio", logger):
             extract_audio(Path(video.file_path), raw_audio_path)
 
-        # Ver Settings.preprocess_audio_enabled: desligado por padrão porque, em
-        # teste real, o áudio pré-processado disparou loops de repetição no
-        # Whisper que o áudio bruto não tinha.
         audio_for_transcription = raw_audio_path
         if settings.preprocess_audio_enabled:
             preprocessed_audio_path = settings.audio_dir / f"{video_id}.wav"
@@ -167,9 +143,9 @@ def run_ingestion_and_transcription(video_id: uuid.UUID, db: Session) -> None:
 
         run_transcription(video_id, audio_for_transcription, db)
 
-    except Exception as exc:  # noqa: BLE001 - pipeline em background não pode derrubar o processo
+    except Exception as exc:  # noqa: BLE001
         logger.exception("ingestion_pipeline_failed", extra={"video_id": str(video_id)})
         video.status = VideoStatus.FAILED
         video.error_message = str(exc)[:4000]
         db.commit()
-        raise  # o job (app/jobs) registra a falha também
+        raise

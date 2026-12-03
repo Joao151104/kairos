@@ -1,21 +1,9 @@
-"""Renderização do corte final: vertical 9:16 (ou formato original) com
-legenda queimada palavra a palavra, título e logo opcionais.
+"""Render do corte (9:16 ou formato original) com legenda queimada.
 
-O vertical tem dois estilos (Settings.vertical_style):
-- blur_background (padrão): a imagem da live inteira (16:9) no centro, sobre
-  ela mesma ampliada, desfocada e escurecida ocupando o fundo;
-- face_crop: recorte 9:16 que acompanha o rosto do pregador (reframe.py).
+    ffmpeg (decode, rgb24) -> Python (composição + legenda) -> ffmpeg (x264)
 
-Pipeline de frames em streaming, sem arquivos intermediários:
-
-    ffmpeg (decodifica, fps fixo, rgb24) ──stdout──▶ Python ──stdin──▶ ffmpeg (x264 + áudio original)
-                                                    │
-                                                    ├─ fundo desfocado ou recorte seguindo o rosto
-                                                    └─ overlays RGBA pré-renderizados com Pillow
-
-Desenhar em Python (em vez de usar os filtros `subtitles`/`drawtext` do
-ffmpeg) deixa o app independente de como o ffmpeg do usuário foi compilado
-— vários builds, inclusive o do Homebrew, vêm sem libass/freetype.
+A legenda é desenhada com Pillow em vez de `subtitles`/`drawtext` porque
+muitos builds do ffmpeg vêm sem libass/freetype.
 """
 
 import contextlib
@@ -38,7 +26,7 @@ from app.pipeline.subtitles import CaptionPage, active_caption, build_caption_pa
 
 logger = logging.getLogger(__name__)
 
-# Incrementar quando a aparência do render mudar, para invalidar o cache em disco.
+# incrementar quando o visual mudar (invalida o cache)
 RENDER_VERSION = 4
 
 
@@ -59,8 +47,6 @@ class RenderRequest:
 
 
 def cache_key(request: RenderRequest, settings: Settings) -> str:
-    """Hash de tudo que muda o arquivo final — se nada mudou, o corte em
-    cache é reaproveitado."""
     relevant_settings = settings.model_dump(
         include={
             "vertical_width",
@@ -121,7 +107,7 @@ def _load_font(path: Path, size: int, weight: str):
     except OSError:
         logger.warning("caption_font_missing", extra={"path": str(path)})
         return ImageFont.load_default(size=size)
-    with contextlib.suppress(OSError, ValueError):  # fonte não-variável: usa como está
+    with contextlib.suppress(OSError, ValueError):  # fonte não variável
         font.set_variation_by_name(weight)
     return font
 
@@ -140,7 +126,6 @@ def _to_overlay(image, x: int, y: int) -> Overlay:
 
 
 def blend(frame: np.ndarray, overlay: Overlay, opacity: float = 1.0) -> None:
-    """Compõe `overlay` sobre `frame` (in-place), cortando o que sair do quadro."""
     fh, fw = frame.shape[:2]
     oh, ow = overlay.rgb.shape[:2]
     x0, y0 = max(overlay.x, 0), max(overlay.y, 0)
@@ -155,7 +140,6 @@ def blend(frame: np.ndarray, overlay: Overlay, opacity: float = 1.0) -> None:
 
 
 def _wrap_words(draw, words: list[str], font, max_width: float, space: float) -> list[list[int]]:
-    """Quebra a lista de palavras em linhas (índices) que cabem em max_width."""
     lines: list[list[int]] = [[]]
     line_width = 0.0
     for i, word in enumerate(words):
@@ -169,8 +153,7 @@ def _wrap_words(draw, words: list[str], font, max_width: float, space: float) ->
 
 
 class CaptionRenderer:
-    """Renderiza cada estado (página, palavra ativa) da legenda uma única vez
-    e guarda em cache — o loop de frames só faz o blend."""
+    """Cada (página, palavra ativa) é desenhada uma vez só e fica em cache."""
 
     def __init__(self, width: int, height: int, settings: Settings):
         self.width = width
@@ -183,7 +166,6 @@ class CaptionRenderer:
         self.highlight = _hex_to_rgb(settings.caption_highlight_color)
         self.highlight_text = _hex_to_rgb(settings.caption_highlight_text_color)
         self.boxed = settings.caption_highlight_style == "box"
-        # Folga do retângulo em volta da palavra destacada.
         self.box_pad_x = round(self.font_size * 0.16)
         self.box_pad_y = round(self.font_size * 0.14)
         self._cache: dict[tuple[int, int], Overlay] = {}
@@ -196,10 +178,8 @@ class CaptionRenderer:
         return self._cache[key]
 
     def _fit_font(self, words: list[str], max_width: float):
-        """Maior fonte (até a configurada) em que a página cabe em
-        `caption_max_lines` linhas. No estilo "box" o espaço entre palavras
-        ganha uma folga fixa para o retângulo não encostar nas vizinhas (e a
-        linha não "pular" quando o destaque anda)."""
+        # No "box" o espaço entre palavras é fixo e já inclui a folga do
+        # retângulo, para a linha não pular quando o destaque anda.
         from PIL import Image, ImageDraw
 
         measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
@@ -244,8 +224,6 @@ class CaptionRenderer:
             for i in indices:
                 word_width = draw.textlength(words[i], font=font)
                 if i == active and self.boxed:
-                    # Retângulo do tamanho da "tinta" da palavra (textbbox), não da
-                    # caixa da linha — assim fica justo em maiúsculas e minúsculas.
                     left, top, right, bottom = draw.textbbox((cursor, y), words[i], font=font)
                     draw.rounded_rectangle(
                         (
@@ -260,7 +238,6 @@ class CaptionRenderer:
                     fill = self.highlight_text
                 else:
                     fill = self.highlight if i == active else self.color
-                # O contorno vale também para a palavra destacada (dentro do retângulo).
                 draw.text(
                     (cursor, y),
                     words[i],
@@ -271,15 +248,13 @@ class CaptionRenderer:
                 )
                 cursor += word_width + space
 
-        # Ancorada pelo topo: caption_position é o centro de uma página de uma
-        # linha; páginas de duas linhas crescem para baixo, sem subir na live.
+        # ancorada no topo: com duas linhas cresce para baixo, não sobe na live
         x = (self.width - box_w) // 2
         y = round(self.height * self.settings.caption_position - (line_height + pad * 2) / 2)
         return _to_overlay(image, x, y)
 
 
 def render_title(title: str, width: int, height: int, settings: Settings) -> Overlay:
-    """Cartela com o título sugerido pelo Claude, no terço superior."""
     from PIL import Image, ImageDraw
 
     font_size = max(18, round(width * settings.caption_font_scale * 0.8))
@@ -325,16 +300,14 @@ def render_logo(path: Path, width: int) -> Overlay | None:
 
 @dataclass(frozen=True)
 class BlurBackgroundLayout:
-    """Geometria pré-calculada do estilo blur_background (vale para todos os frames)."""
-
     out_w: int
     out_h: int
     fg_w: int
     fg_h: int
     fg_y: int
-    fg_crop: tuple[int, int, int, int]  # (x, y, w, h) da live no frame decodificado
-    bg_crop: tuple[int, int, int, int]  # (x, y, w, h) no frame decodificado: recorte com o aspecto do corte
-    small: tuple[int, int]  # tamanho reduzido em que o fundo é desfocado (desfocar pequeno é barato)
+    fg_crop: tuple[int, int, int, int]  # x, y, w, h
+    bg_crop: tuple[int, int, int, int]
+    small: tuple[int, int]  # o blur roda nesse tamanho, bem menor
     sigma: float
     opacity: float
 
@@ -343,11 +316,9 @@ def blur_background_layout(dec_w: int, dec_h: int, out_w: int, out_h: int, setti
     scale = max(1.0, settings.foreground_scale)
     fg_w = out_w
     fg_h = min(out_h, _even(out_w * scale * dec_h / dec_w))
-    # Live maior que a largura do corte: recorta as laterais (centralizado) antes
-    # de redimensionar, mantendo o aspecto original.
     fg_crop = (0, 0, dec_w, dec_h) if scale == 1.0 else crop_box(dec_w, dec_h, 0.5, out_aspect=fg_w / fg_h)
     bg_crop = crop_box(dec_w, dec_h, 0.5, out_aspect=out_w / out_h)
-    blur_scale = 8  # o fundo é desfocado em 1/8 da resolução e ampliado de volta
+    blur_scale = 8
     small = (max(2, out_w // blur_scale), max(2, out_h // blur_scale))
     return BlurBackgroundLayout(
         out_w=out_w,
@@ -386,8 +357,7 @@ def _even(value: float) -> int:
 
 
 def _decode_size(src_w: int, src_h: int, layout: ClipLayout, settings: Settings) -> tuple[int, int]:
-    """Tamanho em que o ffmpeg entrega os frames: reduz fontes grandes (4K)
-    logo na decodificação para não trafegar pixels que vão ser descartados."""
+    # vídeos 4K já saem reduzidos do decoder
     max_h = settings.vertical_height if layout == ClipLayout.VERTICAL else 1080
     if src_h <= max_h:
         return _even(src_w), _even(src_h)
@@ -401,8 +371,7 @@ def render_clip(
     *,
     on_progress: Callable[[float], None] | None = None,
 ) -> Path:
-    """Gera o corte em `out_path`. Formato original sem legenda usa o caminho
-    rápido (só ffmpeg); qualquer outra combinação passa pelo pipeline de frames."""
+    # formato original sem legenda: só ffmpeg, sem passar pelo Python
     if request.layout == ClipLayout.ORIGINAL and not request.burn_subtitles:
         tmp = cut_clip(request.video_path, request.start_time, request.end_time)
         tmp.replace(out_path)
@@ -553,7 +522,7 @@ def render_clip(
                 if on_progress and index % fps == 0:
                     on_progress(min(index / total_frames, 1.0))
         except BrokenPipeError:
-            pass  # writer morreu — o erro real vem do stderr dele, abaixo
+            pass  # o erro de verdade vem do stderr do writer
         finally:
             reader.stdout.close()
             reader.wait()

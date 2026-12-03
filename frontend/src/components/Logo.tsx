@@ -1,6 +1,5 @@
 import { useId } from "react";
 
-/** Marca do Kairos: um quadro vertical (9:16) com play e uma faísca — "o momento certo". */
 export function LogoMark({ className = "size-8" }: { className?: string }) {
   const gradientId = useId();
   return (

@@ -1,11 +1,7 @@
-"""Reenquadramento automático para 9:16: descobre onde está o pregador no
-quadro e gera uma trilha suave de posição horizontal para o recorte.
+"""Reenquadramento 9:16 seguindo o rosto do pregador (estilo face_crop).
 
-- `detect_face_samples` (I/O): amostra frames do trecho via ffmpeg e roda o
-  detector de rosto YuNet (OpenCV) em cada um.
-- `smooth_track`, `position_at`, `crop_box` (puros): transformam as amostras
-  ruidosas numa "câmera virtual" que não treme — só se move quando o rosto sai
-  de uma zona morta, e se move com suavização exponencial.
+Detecta o rosto (YuNet) em algumas amostras e transforma isso numa "câmera
+virtual" que só se mexe quando o rosto sai de uma zona morta.
 """
 
 import json
@@ -19,19 +15,18 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-DETECTION_WIDTH = 640  # frames são reduzidos para essa largura antes da detecção
+DETECTION_WIDTH = 640
 MEDIAN_WINDOW = 5
 
 
 @dataclass(frozen=True)
 class FaceSample:
-    t: float  # segundos, relativo ao início do clipe
-    cx: float | None  # centro horizontal do rosto, normalizado 0-1 (None = não achou)
+    t: float
+    cx: float | None  # 0-1; None quando não achou rosto
 
 
 def probe_display_size(video_path: Path) -> tuple[int, int]:
-    """Largura/altura *como o vídeo é exibido* (considera rotação de vídeos de
-    celular, que o ffmpeg aplica automaticamente na decodificação)."""
+    # já considerando a rotação de vídeos de celular
     result = subprocess.run(
         [
             "ffprobe",
@@ -65,8 +60,7 @@ def probe_display_size(video_path: Path) -> tuple[int, int]:
 
 
 def _pick_face_cx(faces: np.ndarray | None, frame_width: int, min_score: float) -> float | None:
-    """Entre os rostos detectados, escolhe o maior (pregador costuma ser o
-    rosto mais próximo/maior), ponderado pela confiança."""
+    # o pregador costuma ser o maior rosto
     if faces is None or len(faces) == 0:
         return None
     best = None
@@ -92,7 +86,7 @@ def detect_face_samples(
     sample_fps: float,
     min_score: float,
 ) -> list[FaceSample]:
-    import cv2  # import tardio: só quem renderiza vertical paga o custo
+    import cv2
 
     display_w, display_h = probe_display_size(video_path)
     det_w = DETECTION_WIDTH
@@ -152,13 +146,8 @@ def smooth_track(
     dead_zone: float = 0.06,
     smoothing: float = 0.35,
 ) -> list[tuple[float, float]]:
-    """Converte amostras ruidosas em uma trilha [(t, cx)] estável:
-
-    1. buracos (sem rosto) herdam a última posição conhecida;
-    2. filtro de mediana remove detecções espúrias isoladas;
-    3. "câmera com zona morta": só persegue o alvo quando ele se afasta mais
-       que `dead_zone`, e persegue com EMA (`smoothing`), sem trancos.
-    """
+    # buracos herdam a última posição, mediana tira detecções soltas e a
+    # câmera só anda quando o alvo sai da zona morta (com EMA)
     if not samples:
         return [(0.0, default)]
 
@@ -186,7 +175,6 @@ def smooth_track(
 
 
 def position_at(track: list[tuple[float, float]], t: float) -> float:
-    """Interpolação linear da trilha no instante t (preso às pontas)."""
     if t <= track[0][0]:
         return track[0][1]
     if t >= track[-1][0]:
@@ -200,9 +188,6 @@ def position_at(track: list[tuple[float, float]], t: float) -> float:
 
 
 def crop_box(src_w: int, src_h: int, cx: float, *, out_aspect: float = 9 / 16) -> tuple[int, int, int, int]:
-    """(x, y, largura, altura) do recorte com proporção `out_aspect` centrado
-    horizontalmente em `cx` (0-1), sem sair do quadro. Se a fonte já é mais
-    "alta" que o destino, recorta na vertical, centralizado."""
     if src_w / src_h > out_aspect:
         crop_w = min(src_w, round(src_h * out_aspect / 2) * 2)
         x = round(cx * src_w - crop_w / 2)

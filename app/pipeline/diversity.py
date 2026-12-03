@@ -1,22 +1,9 @@
-"""Diversidade via embeddings + MMR — etapa 4 do funil hierárquico (60 -> ~30).
+"""Diversidade com embeddings + MMR (~60 -> ~30).
 
-Embeddings NÃO decidem se um segmento é bom — isso é local_score (etapa 3) e,
-principalmente, o julgamento do Claude (etapa 6). Aqui eles servem só para
-detectar redundância semântica entre candidatos e aumentar a diversidade do
-que chega ao Claude, via Maximal Marginal Relevance (MMR):
+    mmr(i) = lambda * qualidade(i) - (1 - lambda) * max_sim(i, selecionados)
 
-    mmr(i) = diversity_lambda * quality(i) - (1 - diversity_lambda) * max_sim(i, já_selecionados)
-
-Um candidato excelente quase idêntico a outro já selecionado é penalizado; um
-candidato um pouco pior mas temático diferente pode sobreviver. Sem cortes
-rígidos por threshold de similaridade — isso é usado só para observabilidade
-(ver EMBEDDING_SIMILARITY_THRESHOLD em app/config.py).
-
-O cálculo de similaridade/MMR (`select_diverse_indices`, `cosine_similarity_matrix`)
-é lógica pura sobre matrizes numpy — testável com vetores sintéticos, sem
-precisar carregar o modelo real (ver tests/test_diversity.py). O carregamento
-do sentence-transformers e a geração dos embeddings de verdade ficam isolados
-em `embed_texts`/`select_diverse`, chamados só pelo orquestrador (rank.py).
+Não decide se um trecho é bom, só evita mandar ao Claude várias versões da
+mesma ideia.
 """
 
 import logging
@@ -36,9 +23,6 @@ class SegmentLike(Protocol):
 
 @lru_cache(maxsize=4)
 def _get_model(model_name: str):
-    """Import tardio (mesmo padrão de transcribe.py/score_audio.py para libs
-    pesadas) + cache por nome de modelo — o download/carregamento dos pesos só
-    acontece na primeira chamada real."""
     from sentence_transformers import SentenceTransformer
 
     return SentenceTransformer(model_name)
@@ -67,9 +51,6 @@ def select_diverse_indices(
     diversity_lambda: float,
     k: int,
 ) -> list[int]:
-    """MMR guloso puro: retorna os índices selecionados, na ordem em que foram
-    escolhidos (primeiro = maior qualidade bruta; os seguintes maximizam o
-    trade-off qualidade x diversidade)."""
     n = len(quality_scores)
     k = min(k, n)
     if n == 0:
@@ -96,8 +77,7 @@ def select_diverse_indices(
 
 
 def nearest_selected_index(index: int, selected_indices: list[int], similarity: np.ndarray) -> tuple[int, float]:
-    """Dentre os já selecionados, qual é o mais parecido com `index` — usado só
-    para registrar o motivo de descarte (observabilidade)."""
+    # só para o motivo de descarte
     best_idx = max(selected_indices, key=lambda j: similarity[index][j])
     return best_idx, float(similarity[index][best_idx])
 
@@ -110,8 +90,7 @@ def select_diverse(
     k: int,
     similarity_threshold: float,
 ) -> tuple[list[SegmentLike], list[tuple[SegmentLike, str]]]:
-    """Embute os textos, roda MMR e devolve (sobreviventes, [(removido, motivo)]).
-    `similarity_threshold` só entra no log, não afeta a seleção."""
+    # similarity_threshold só aparece no log
     if not segments:
         return [], []
 

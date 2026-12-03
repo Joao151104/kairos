@@ -1,7 +1,4 @@
-"""Exportação de um segmento individual pra edição externa: corta o trecho
-do vídeo original em .mp4 (via ffmpeg, re-encode pra garantir corte preciso
-no frame certo) e gera a legenda .srt correspondente a partir das palavras
-com timestamp já armazenadas na transcrição (Transcript.words)."""
+"""Corte simples (.mp4 + .srt) para editar em outro programa."""
 
 import subprocess
 import tempfile
@@ -13,7 +10,7 @@ MAX_WORDS_PER_CUE = 7
 def cut_clip(video_path: Path, start_time: float, end_time: float) -> Path:
     duration = end_time - start_time
     out_fd, out_name = tempfile.mkstemp(suffix=".mp4")
-    Path(out_name).unlink()  # só queríamos um nome único no diretório de temp do SO
+    Path(out_name).unlink()
     out_path = Path(out_name)
 
     result = subprocess.run(
@@ -65,9 +62,6 @@ def _format_srt_timestamp(seconds: float) -> str:
 
 
 def words_in_range(words: list[dict], start_time: float, end_time: float) -> list[dict]:
-    """Palavras que têm qualquer sobreposição com [start_time, end_time) —
-    usado tanto pra montar a legenda quanto pra recalcular o texto do
-    segmento depois de um ajuste manual (nudge) de start/end."""
     return [w for w in words if w["end"] > start_time and w["start"] < end_time]
 
 
@@ -76,9 +70,6 @@ def extract_text(words: list[dict], start_time: float, end_time: float) -> str:
 
 
 def build_srt(words: list[dict], start_time: float, end_time: float) -> str:
-    """Filtra as palavras que caem dentro de [start_time, end_time), realinha
-    pra começar em 0 (o clipe cortado também começa em 0) e agrupa em cues de
-    até MAX_WORDS_PER_CUE palavras."""
     relevant = words_in_range(words, start_time, end_time)
 
     cues: list[list[dict]] = []

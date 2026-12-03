@@ -1,8 +1,4 @@
-"""Segmentação de transcrições em janelas candidatas para cortes curtos.
-
-Lógica pura sobre a lista de palavras com timestamp — sem I/O — para ser fácil
-de testar isoladamente (ver tests/test_segment.py).
-"""
+"""Gera as janelas candidatas a corte a partir da transcrição."""
 
 import logging
 import uuid
@@ -15,16 +11,14 @@ from app.pipeline.metrics import track_step
 
 logger = logging.getLogger(__name__)
 
-# Constantes de segmentação — ajuste aqui para experimentar outros tamanhos de corte.
-GAP_THRESHOLD_SECONDS = 0.6  # pausa mínima entre palavras para considerar fronteira de frase
+GAP_THRESHOLD_SECONDS = 0.6
 MIN_WINDOW_SECONDS = 45.0
 MAX_WINDOW_SECONDS = 75.0
-STEP_SECONDS = 15.0  # espaçamento mínimo entre starts de candidatos (janela deslizante)
+STEP_SECONDS = 15.0
 
 
 def find_boundaries(words: list[dict], gap_threshold: float = GAP_THRESHOLD_SECONDS) -> list[float]:
-    """Retorna timestamps de fronteiras naturais de fala: início/fim do áudio e o
-    ponto médio de cada pausa >= gap_threshold entre palavras consecutivas."""
+    # início, fim e o meio de cada pausa longa
     if not words:
         return []
 
@@ -45,11 +39,7 @@ def generate_candidate_windows(
     step: float = STEP_SECONDS,
     gap_threshold: float = GAP_THRESHOLD_SECONDS,
 ) -> list[dict]:
-    """Gera janelas candidatas de 45-75s começando/terminando em fronteiras naturais.
-
-    Sobrepostas de propósito (passo de `step` segundos entre starts): é melhor
-    gerar candidatos demais aqui e deixar o scoring decidir os melhores depois.
-    """
+    # janelas de 45-75s, sobrepostas de propósito: o score escolhe depois
     boundaries = find_boundaries(words, gap_threshold)
     if len(boundaries) < 2:
         return []
@@ -86,7 +76,6 @@ def run_segmentation(video_id: uuid.UUID, db: Session) -> list[Segment]:
     with track_step(transcript.video, "generate_candidate_windows", logger):
         candidates = generate_candidate_windows(transcript.words)
 
-    # Regera do zero: remove candidatos anteriores pendentes de segmentações anteriores.
     db.query(Segment).filter(Segment.video_id == video_id).delete()
 
     segments = [

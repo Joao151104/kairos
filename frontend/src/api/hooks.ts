@@ -44,7 +44,7 @@ export function useVideo(id: string, { live }: { live: boolean }) {
   return useQuery({
     queryKey: qk.video(id),
     queryFn: () => api<VideoDetail>(`/videos/${id}`),
-    // Com o SSE conectado quem atualiza é ele; sem ele, polling enquanto processa.
+    // com SSE conectado não precisa de polling
     refetchInterval: (query) => (!live && query.state.data && isProcessing(query.state.data) ? 3000 : false),
   });
 }
@@ -90,8 +90,7 @@ interface Snapshot {
   jobs: Job[];
 }
 
-/** Assina /videos/{id}/events e escreve direto no cache do React Query.
- * Retorna se a conexão está saudável (senão os hooks acima fazem polling). */
+// escreve direto no cache do React Query; sem conexão, os hooks fazem polling
 export function useVideoEvents(videoId: string): boolean {
   const qc = useQueryClient();
   const [connected, setConnected] = useState(false);
@@ -103,7 +102,7 @@ export function useVideoEvents(videoId: string): boolean {
     const previousJobStatus = new Map<string, string>();
 
     source.onopen = () => setConnected(true);
-    source.onerror = () => setConnected(false); // o navegador reconecta sozinho
+    source.onerror = () => setConnected(false);
     source.addEventListener("deleted", () => {
       source.close();
       qc.invalidateQueries({ queryKey: qk.videos });
@@ -114,7 +113,6 @@ export function useVideoEvents(videoId: string): boolean {
       qc.setQueryData<Video[]>(qk.videos, (old) => old?.map((v) => (v.id === video.id ? { ...v, ...video } : v)));
       qc.setQueryData<Job[]>(qk.jobs(videoId), jobs);
 
-      // Mudou de etapa: recarrega o detalhe (prévia da transcrição, funil, métricas).
       if (previousStatus !== undefined && previousStatus !== video.status) {
         qc.invalidateQueries({ queryKey: qk.video(videoId) });
       }
@@ -155,7 +153,6 @@ export function useAutoDownload(jobs: Job[] | undefined): void {
 
 // ---------------------------------------------------------------- escrita
 
-/** Escolhe um vídeo: seletor nativo do macOS (o arquivo fica onde está) ou upload. */
 export function useImportVideo() {
   const qc = useQueryClient();
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -204,7 +201,7 @@ export function useRetryIngest(videoId: string) {
   });
 }
 
-/** Um clique: gera as janelas candidatas (se ainda não existem) e dispara o funil. */
+// gera as janelas candidatas se precisar e dispara o funil
 export function useSelectClips(videoId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -242,7 +239,7 @@ export function useRenderClip(videoId: string) {
     mutationFn: ({ segment, variant }: { segment: Segment; variant: RenderVariant }) =>
       api<Job>(`/videos/${videoId}/segments/${segment.id}/renders`, { method: "POST", json: variant.body }),
     onSuccess: (job) => {
-      // Se já estava pronto (cache), o download sai na hora pelo useAutoDownload.
+      // se já estava em cache, o download sai na hora
       autoDownload.add(job.id);
       qc.setQueryData<Job[]>(qk.jobs(videoId), (old) => [job, ...(old ?? []).filter((j) => j.id !== job.id)]);
     },

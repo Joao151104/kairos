@@ -1,14 +1,7 @@
-"""Avaliação do ranking contra uma escolha humana ("gabarito").
+"""Compara os cortes do app com um gabarito humano.
 
-Um corte do app "acerta" um corte humano quando os dois se sobrepõem no tempo
-com IoU (intersecção / união) >= `iou_threshold`. Cada corte humano só pode
-ser acertado uma vez (casamento guloso pelo maior IoU).
-
-Métricas por vídeo:
-- precision@k: fração dos k cortes do app que batem com algum corte humano;
-- recall: fração dos cortes humanos que o app encontrou;
-- mean_best_iou: média, sobre os cortes humanos, do melhor IoU com qualquer
-  corte do app (mede "chegou perto" mesmo quando não passa do limiar).
+Um corte acerta quando o IoU no tempo passa de `iou_threshold`; cada corte
+humano só conta uma vez.
 """
 
 from dataclasses import dataclass
@@ -29,7 +22,7 @@ class EvalResult:
     precision_at_k: float
     recall: float
     mean_best_iou: float
-    matches: list[tuple[int, int, float]]  # (índice app, índice humano, iou)
+    matches: list[tuple[int, int, float]]  # (app, humano, iou)
 
 
 def evaluate(predicted: list[Interval], human: list[Interval], *, iou_threshold: float = 0.5) -> EvalResult:

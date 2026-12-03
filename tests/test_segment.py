@@ -32,8 +32,6 @@ def _build_synthetic_words(
     gap_within: float = 0.1,
     sentence_gap: float = 0.8,
 ) -> list[dict]:
-    """Gera uma transcrição sintética com fronteiras de frase previsíveis a cada
-    ~(words_per_sentence * (word_dur + gap_within) + sentence_gap) segundos."""
     words = []
     t = 0.0
     for s in range(n_sentences):

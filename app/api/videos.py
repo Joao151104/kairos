@@ -74,9 +74,7 @@ async def upload_video_stream(
     x_filename: str = Header(description="Nome original do arquivo (URL-encoded)"),
     db: Session = Depends(get_db),
 ):
-    """Upload com o arquivo cru no corpo (sem multipart): grava direto no disco à
-    medida que chega. Para vídeos de GBs, o multipart obrigava o servidor a
-    decodificar e copiar tudo de novo depois do envio — minutos com a CPU em 100%."""
+    # corpo cru em vez de multipart: com vídeos de GBs o multipart travava a CPU
     filename = unquote(x_filename)
     try:
         video_id, dest = video_service.new_upload_destination(filename)
@@ -87,7 +85,7 @@ async def upload_video_stream(
             async for chunk in request.stream():
                 await run_in_threadpool(out.write, chunk)
     except BaseException:
-        dest.unlink(missing_ok=True)  # upload interrompido: não deixa arquivo pela metade
+        dest.unlink(missing_ok=True)
         raise
     return await run_in_threadpool(video_service.register_upload, db, video_id=video_id, filename=filename, path=dest)
 
@@ -99,7 +97,6 @@ def list_videos(db: Session = Depends(get_db)):
 
 @router.post("/pick", status_code=201)
 def pick_video(db: Session = Depends(get_db)):
-    """Abre o Finder (macOS) e registra o vídeo escolhido sem copiá-lo."""
     try:
         path = video_service.prompt_native_file_picker()
         if path is None:
@@ -129,8 +126,7 @@ def delete_video(video: Video = Depends(get_video_or_404), db: Session = Depends
 
 @router.get("/{video_id}/file")
 def get_video_file(video: Video = Depends(get_video_or_404)):
-    """Arquivo original para o player (FileResponse suporta Range requests,
-    essencial para o <video> dar seek sem baixar tudo)."""
+    # FileResponse aceita Range, o que o <video> precisa para dar seek
     path = Path(video.file_path)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Arquivo de vídeo não encontrado no disco")
@@ -200,11 +196,7 @@ def update_segment_time(
 
 @router.get("/{video_id}/funnel")
 def get_funnel(video: Video = Depends(get_video_or_404), db: Session = Depends(get_db)):
-    """Tudo que a tela "Como os cortes foram escolhidos" precisa: contagens por
-    etapa, por que os segmentos foram descartados, tempos/custo e o detalhe
-    dos cortes finais."""
-    # Alguns motivos carregam o id do segmento "vencedor" (ex.: redundant_with:<uuid>):
-    # agrupa pelo prefixo.
+    # alguns motivos têm o id do segmento junto (redundant_with:<uuid>)
     reasons: Counter[str] = Counter()
     rows = (
         db.query(Segment.rejection_reason, func.count())
@@ -239,8 +231,6 @@ def render_segment(
     segment: Segment = Depends(get_segment_or_404),
     db: Session = Depends(get_db),
 ):
-    """Enfileira a renderização do corte (vertical 9:16 com legenda queimada por
-    padrão). Acompanhe por GET /jobs/{id}; baixe por GET /jobs/{id}/download."""
     try:
         return video_service.request_render(db, video, segment, payload.model_dump(mode="json"))
     except ServiceError as exc:
@@ -249,8 +239,7 @@ def render_segment(
 
 @router.get("/{video_id}/segments/{segment_id}/clip")
 def get_segment_clip(video: Video = Depends(get_video_or_404), segment: Segment = Depends(get_segment_or_404)):
-    """Corte rápido no formato original, sem legenda (só ffmpeg, síncrono) —
-    para quem vai editar o trecho em outro programa."""
+    # formato original, sem legenda, para editar em outro programa
     video_path = Path(video.file_path)
     if not video_path.is_file():
         raise HTTPException(status_code=404, detail="Arquivo de vídeo não encontrado no disco")
@@ -273,7 +262,6 @@ def get_segment_subtitle(
     segment: Segment = Depends(get_segment_or_404),
     db: Session = Depends(get_db),
 ):
-    """Legenda .srt do trecho, realinhada para começar em 0 (mesma referência do /clip)."""
     transcript = db.query(Transcript).filter(Transcript.video_id == video.id).one_or_none()
     if transcript is None:
         raise HTTPException(status_code=404, detail="Transcrição não disponível para este vídeo")

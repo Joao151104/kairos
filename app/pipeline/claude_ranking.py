@@ -1,21 +1,8 @@
-"""Chamada comparativa ao Claude — etapa 6 do funil hierárquico (~30 -> 5).
+"""Etapa final do funil: uma única chamada ao Claude compara os ~30 candidatos
+e devolve o top N em JSON. Critérios em assets/prompts/comparative_ranking_criteria.md.
 
-Substitui o antigo fluxo de scoring individual por segmento (uma chamada
-`claude -p` por segmento, até ~300 chamadas) por UMA ÚNICA chamada que recebe
-os ~30 candidatos já filtrados/pontuados/diversificados localmente e devolve
-o Top N como JSON estruturado, comparando-os entre si. Ver
-app/assets/prompts/comparative_ranking_criteria.md para os critérios editoriais.
-
-Dois backends (Settings.ranker_backend), com o mesmo prompt/schema/validação:
-
-- "cli" (padrão): `claude -p` (Claude Code CLI). Assim
-usa o login da assinatura Claude Pro/Max já configurada na máquina (`claude`
-sem ANTHROPIC_API_KEY no ambiente), sem consumir crédito avulso da API. Se
-ANTHROPIC_API_KEY estiver setada no ambiente, o próprio `claude` CLI passa a
-usá-la no lugar do login — nesse caso a chamada volta a ser billada como uso
-de API normal.
-- "api": SDK oficial `anthropic` com saída estruturada (output_config.format) —
-  para rodar em servidor/Docker sem a CLI instalada.
+Backends: "cli" usa `claude -p` com o login da assinatura (se ANTHROPIC_API_KEY
+estiver no ambiente, a CLI passa a cobrar pela API); "api" usa o SDK.
 """
 
 import json
@@ -30,7 +17,7 @@ from app.schemas.segment import ClaudeRankResult
 
 logger = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 2  # 1 tentativa original + 1 retry
+MAX_ATTEMPTS = 2
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 CLIP_JSON_SCHEMA = json.dumps(
@@ -76,18 +63,13 @@ def _strip_markdown_fences(raw_text: str) -> str:
 
 
 def parse_ranking_response(raw_text: str) -> ClaudeRankResult:
-    """Faz o parsing/validação da resposta do Claude. Levanta ValueError/ValidationError
-    em caso de JSON malformado ou fora do schema — usado tanto em produção quanto
-    diretamente nos testes (não requer chamada de rede)."""
     cleaned = _strip_markdown_fences(raw_text)
     data = json.loads(cleaned)
     return ClaudeRankResult(**data)
 
 
 def build_candidates_prompt(candidates: list[dict], *, final_clip_count: int) -> str:
-    """`candidates`: [{"id": int, "start": float, "end": float, "text": str}, ...].
-    `id` é sequencial (1..N) — não o UUID do Segment — para manter o prompt
-    curto; o orquestrador (rank.py) faz o mapeamento de volta pro Segment real."""
+    # ids sequenciais (1..N) em vez do UUID para o prompt ficar curto
     lines = [
         f"Compare os {len(candidates)} candidatos abaixo entre si e selecione os "
         f"{final_clip_count} melhores, seguindo os critérios do system prompt.\n"
@@ -101,11 +83,10 @@ def build_candidates_prompt(candidates: list[dict], *, final_clip_count: int) ->
 @dataclass
 class RankingOutcome:
     result: ClaudeRankResult | None
-    usage: dict = field(default_factory=dict)  # backend, modelo, tokens, custo — vai para pipeline_metrics.llm
+    usage: dict = field(default_factory=dict)
 
 
-# US$ por 1M tokens (entrada, saída) — só para estimar o custo no backend "api";
-# o backend "cli" já devolve o custo calculado pela própria CLI.
+# US$ por 1M tokens (entrada, saída), para estimar o custo no backend api
 API_PRICES_PER_MTOK = {
     "claude-sonnet-4-6": (3.0, 15.0),
     "claude-sonnet-5-5": (2.0, 10.0),
@@ -115,10 +96,7 @@ API_PRICES_PER_MTOK = {
 
 
 def _call_claude_cli(prompt: str) -> tuple[str, dict]:
-    """Roda `claude -p` sem ferramentas (--tools "") — chamada de texto pura,
-    sem acesso a bash/arquivos, então não há prompt de permissão pra travar a
-    execução headless. --json-schema garante que a saída bate com
-    ClaudeRankResult sem depender de parsing de markdown fences."""
+    # sem ferramentas, então não tem prompt de permissão travando o modo headless
     settings = get_settings()
     result = subprocess.run(
         [
@@ -158,16 +136,13 @@ def _call_claude_cli(prompt: str) -> tuple[str, dict]:
 
 
 def _api_schema() -> dict:
-    """Mesmo schema da CLI, sem `maxLength` (restrição de string não é aceita
-    em todos os modos de saída estruturada — o Pydantic valida de qualquer jeito)."""
+    # sem maxLength: nem todo modo de saída estruturada aceita
     schema = json.loads(CLIP_JSON_SCHEMA)
     schema["properties"]["clips"]["items"]["properties"]["title"].pop("maxLength", None)
     return schema
 
 
 def _call_anthropic_api(prompt: str) -> tuple[str, dict]:
-    """Backend via SDK oficial (`RANKER_BACKEND=api`): para servidor/Docker,
-    onde não há a CLI logada. Usa ANTHROPIC_API_KEY (ou outra credencial do SDK)."""
     import os
 
     import anthropic
@@ -212,10 +187,7 @@ BACKENDS: dict[str, Callable[[str], tuple[str, dict]]] = {
 
 
 def rank_candidates_with_claude(candidates: list[dict], *, final_clip_count: int) -> RankingOutcome:
-    """Chama o Claude uma única vez para comparar todos os candidatos; tenta de
-    novo uma vez se a chamada falhar ou a resposta vier malformada. Se as duas
-    tentativas falharem, `result` é None (o caller marca os candidatos como
-    scoring_failed e segue) — nenhuma exceção escapa daqui."""
+    """Tenta duas vezes. Se falhar, devolve result=None e não levanta."""
     backend_name = get_settings().ranker_backend
     call = BACKENDS[backend_name]
     prompt = build_candidates_prompt(candidates, final_clip_count=final_clip_count)
@@ -225,7 +197,7 @@ def rank_candidates_with_claude(candidates: list[dict], *, final_clip_count: int
         try:
             raw_text, usage = call(prompt)
             return RankingOutcome(result=parse_ranking_response(raw_text), usage={**usage, "attempts": attempt})
-        except Exception as exc:  # noqa: BLE001 - chamada externa: qualquer falha vira retry/scoring_failed
+        except Exception as exc:  # noqa: BLE001
             last_error = exc
             logger.warning(
                 "rank_candidates_with_claude_attempt_failed",

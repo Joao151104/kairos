@@ -1,11 +1,5 @@
-"""Aplica as migrations do Alembic programaticamente — usado na subida do app
-(no lifespan do FastAPI), para que bancos de quem já usa o app ganhem
-as tabelas/colunas novas sem passo manual.
-
-Bancos antigos (das primeiras versões) foram criados com `Base.metadata.create_all`
-(sem tabela `alembic_version`): esses são marcados ("stamp") na revisão
-inicial, que corresponde exatamente ao schema que o create_all gerava, e
-então atualizados normalmente.
+"""Roda o Alembic na subida do app. Bancos antigos, criados com create_all,
+recebem stamp na revisão inicial antes do upgrade.
 """
 
 import logging
@@ -30,7 +24,7 @@ def _alembic_config() -> Config:
 
 
 def upgrade_database() -> None:
-    logging.getLogger("alembic").setLevel(logging.WARNING)  # menos ruído na subida
+    logging.getLogger("alembic").setLevel(logging.WARNING)
     config = _alembic_config()
     tables = set(inspect(engine).get_table_names())
     if "videos" in tables and "alembic_version" not in tables:

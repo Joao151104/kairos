@@ -1,4 +1,4 @@
-// Espelha os schemas Pydantic de app/schemas/.
+// mesmos campos de app/schemas/
 
 export type VideoStatus = "uploaded" | "preprocessing" | "transcribing" | "transcribed" | "failed";
 

@@ -45,5 +45,4 @@ def health():
 
 @app.get("/", include_in_schema=False)
 def root():
-    # Só API: o frontend (React) é um serviço separado — ver frontend/.
     return {"name": "Kairos API", "docs": "/docs"}

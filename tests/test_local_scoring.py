@@ -86,7 +86,7 @@ def test_normalize_audio_score_scales_and_defaults():
     assert normalize_audio_score(None) == 0.5
 
 
-# --- compute_local_score (agregação ponderada) ---
+# --- compute_local_score ---
 
 WEIGHTS = dict(
     min_segment_duration=15.0,
@@ -141,7 +141,7 @@ def test_compute_local_score_higher_for_stronger_segment():
     assert strong_score > weak_score
 
 
-# --- overlap + dedup (equivalente ao antigo _overlap_ratio de rank.py) ---
+# --- overlap + dedup ---
 
 
 def test_overlap_ratio_no_overlap():

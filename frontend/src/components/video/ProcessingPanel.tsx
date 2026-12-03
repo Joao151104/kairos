@@ -21,7 +21,7 @@ export function ProcessingPanel({ video }: { video: VideoDetail }) {
           <p className="text-sm text-zinc-500">Etapa 1 de 3</p>
           <h2 className="mt-1 text-xl font-semibold text-white">Ouvindo a pregação…</h2>
           <p className="mt-2 max-w-lg text-sm text-zinc-400">
-            A transcrição roda localmente, com o tempo de cada palavra — é isso que permite legendar palavra a palavra
+            A transcrição roda localmente, com o tempo de cada palavra, o que permite legendar palavra a palavra
             depois. Na primeira vez, o modelo do Whisper (~1,6 GB) é baixado antes de começar, e a barra fica em 0%
             até o download terminar. Pode fechar esta aba: o processamento continua e a tela se atualiza sozinha.
           </p>

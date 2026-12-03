@@ -1,10 +1,5 @@
-"""Scoring de segmentos por áudio (energia vocal + variação de pitch), via librosa.
-
-IMPORTANTE: este é um sinal de REFORÇO, não decisivo sozinho. Um trecho com
-voz alta e entonação variada não é necessariamente um bom corte (pode ser
-barulho, tosse, música) — por isso ele entra só como uma feature de peso
-baixo no local_score (ver local_score_weight_audio em app/config.py e
-app/pipeline/local_scoring.py), não como critério isolado.
+"""Score de áudio (energia + variação de pitch). Peso baixo no score local:
+voz alta não quer dizer corte bom.
 """
 
 import logging
@@ -14,9 +9,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# Faixas heurísticas para normalizar RMS e desvio-padrão de pitch (Hz) em 0-10.
-# Calibradas para fala normal gravada em ambiente de igreja; ajuste se notar
-# que a maioria dos segmentos satura em 0 ou 10.
+# calibrado com áudio de igreja
 RMS_LOW, RMS_HIGH = 0.01, 0.15
 PITCH_STD_LOW, PITCH_STD_HIGH = 5.0, 60.0
 
@@ -29,9 +22,7 @@ def _normalize(value: float, low: float, high: float) -> float:
 
 
 def score_segment_audio(audio_path: Path, start_time: float, end_time: float) -> float:
-    """Carrega apenas a janela [start_time, end_time] do arquivo de áudio (via
-    offset/duration do librosa, sem ler o WAV inteiro) e retorna um índice 0-10
-    combinando energia vocal (RMS) e variação de entonação (desvio-padrão do pitch)."""
+    # lê só a janela pedida, não o WAV inteiro
     import librosa
 
     duration = end_time - start_time

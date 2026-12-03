@@ -37,7 +37,7 @@ function SelectCta({ video, segments, failedJob }: { video: VideoDetail; segment
           </h2>
           <p className="mt-2 text-sm text-zinc-400">
             O Kairos divide a pregação em centenas de janelas, descarta as fracas com regras locais, remove trechos
-            repetidos e manda só os finalistas para o Claude comparar — numa única chamada.
+            repetidos e manda só os finalistas para o Claude comparar numa única chamada.
           </p>
           {failedJob?.error && (
             <p className="mt-3 flex items-start gap-2 text-sm text-red-300">

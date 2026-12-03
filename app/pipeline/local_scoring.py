@@ -1,16 +1,6 @@
-"""Local scoring — etapa 3 do funil hierárquico (150 -> ~60).
-
-Calcula um score 0-1 por segmento a partir de features baratas (duração,
-completude, densidade, keywords, hook, pergunta, áudio, estrutura). NÃO tenta
-substituir a análise semântica do Claude — serve só para ranquear candidatos
-e cortar o volume que segue para a etapa de diversidade (ver
-app/pipeline/rank.py). Keywords têm peso limitado de propósito: um segmento
-não deve pontuar bem só por conter "Deus" ou "Jesus".
-
-Lógica pura sobre texto/duração — sem I/O — para ser fácil de testar
-isoladamente (ver tests/test_local_scoring.py). score_segment_audio (com I/O
-de áudio via librosa) é chamado fora daqui, pelo orquestrador, que passa o
-resultado já calculado (audio_score) para compute_local_score.
+"""Score local (0 a 1) com features baratas: duração, completude, densidade,
+keywords, gancho, pergunta, áudio e estrutura. Só serve para cortar volume
+antes do Claude. Keywords têm teto: "Deus" no texto não basta para pontuar.
 """
 
 import logging
@@ -21,10 +11,7 @@ logger = logging.getLogger(__name__)
 
 TERMINAL_PUNCTUATION = (".", "!", "?", "…")
 
-# Conectivos fracos que, no início do segmento, indicam que ele começa no meio
-# de um raciocínio (dependente de contexto anterior) — penaliza completude,
-# não remove o segmento (ver app/pipeline/basic_filters.py para o que é
-# removido de fato).
+# começar com esses conectivos indica trecho no meio de um raciocínio
 WEAK_OPENING_WORDS = (
     "e ",
     "e,",
@@ -41,8 +28,6 @@ WEAK_OPENING_WORDS = (
     "daí ",
 )
 
-# Sinais positivos de tema (pregação evangélica) — peso limitado via cap em
-# _keyword_score, não deve dominar o score.
 THEME_KEYWORDS = (
     "fé",
     "deus",
@@ -107,9 +92,7 @@ def _clamp(value: float) -> float:
 
 
 def _trapezoid_score(value: float, low: float, high: float) -> float:
-    """1.0 no meio de [low, high], decaindo linearmente a 0.0 nas bordas e fora
-    delas. Usado para features onde tanto "de menos" quanto "de mais" é ruim
-    (duração, densidade de palavras, nº de sentenças)."""
+    # 1 no meio de [low, high], caindo a 0 nas bordas
     if high <= low:
         return 0.0
     mid = (low + high) / 2
@@ -151,8 +134,7 @@ def keyword_score(text: str, *, cap: int = 3) -> float:
 
 
 def _first_sentence(text: str) -> str:
-    """Primeiro trecho até o fim da primeira frase, preservando a pontuação
-    final (necessário para detectar "?" como abertura de pergunta)."""
+    # mantém a pontuação final para detectar "?"
     stripped = text.strip()
     match = _SENTENCE_END_RE.search(stripped)
     return stripped[: match.end()] if match else stripped
@@ -184,9 +166,7 @@ def structure_score(text: str, *, ideal_low: int = 2, ideal_high: int = 5) -> fl
 
 
 def normalize_audio_score(raw_audio_score: float | None) -> float:
-    """score_segment_audio() (app/pipeline/score_audio.py) retorna 0-10; aqui
-    normaliza para 0-1. Sem áudio disponível, usa neutro (0.5) em vez de
-    penalizar/favorecer segmentos sem esse sinal."""
+    # score_audio vem de 0 a 10; sem áudio, neutro
     if raw_audio_score is None:
         return 0.5
     return _clamp(raw_audio_score / 10.0)
@@ -239,10 +219,7 @@ def compute_local_score(
 
 
 def overlap_ratio(a: SegmentLike, b: SegmentLike) -> float:
-    """Fração de sobreposição de tempo relativa ao menor dos dois segmentos
-    (0 a 1). segment.py gera janelas deslizantes propositalmente sobrepostas
-    (step 15s) — sem esse dedup, candidatos "diferentes" seriam literalmente o
-    mesmo trecho de fala com bordas ligeiramente diferentes."""
+    # relativo ao menor dos dois; as janelas do segment.py se sobrepõem
     overlap = max(0.0, min(a.end_time, b.end_time) - max(a.start_time, b.start_time))
     shorter_duration = min(a.end_time - a.start_time, b.end_time - b.start_time)
     if shorter_duration <= 0:
@@ -255,8 +232,7 @@ def dedup_by_overlap(
     *,
     overlap_ratio_threshold: float,
 ) -> tuple[list[SegmentLike], list[tuple[SegmentLike, str]]]:
-    """Espera `scored_segments` já ordenado por local_score desc. Mantém greedy
-    o de maior score entre janelas que se sobrepõem acima do threshold."""
+    # espera a lista ordenada por score, do maior para o menor
     survivors: list[SegmentLike] = []
     rejected: list[tuple[SegmentLike, str]] = []
 

@@ -1,11 +1,7 @@
-"""Fila de jobs persistente em SQLite (sem Redis/Celery: app de único usuário,
-rodando local). Garantias:
+"""Fila de jobs no SQLite.
 
-- `claim_next` é atômico (`UPDATE ... WHERE id = (SELECT ...) RETURNING`), então
-  vários workers nunca pegam o mesmo job;
-- `recover_interrupted` devolve para a fila o que estava rodando quando o
-  processo morreu (ou marca como falho se já esgotou as tentativas);
-- `enqueue` deduplica: pedir o mesmo trabalho duas vezes devolve o job existente.
+`claim_next` é atômico (UPDATE ... RETURNING), `enqueue` deduplica e
+`recover_interrupted` trata o que ficou rodando quando o processo caiu.
 """
 
 import threading
@@ -24,14 +20,13 @@ LANE_BY_TYPE = {
 }
 
 MAX_ATTEMPTS_BY_TYPE = {
-    JobType.INGEST: 1,  # falha de transcrição costuma ser determinística e custa caro repetir
-    JobType.SCORE: 1,  # retentar no meio do funil deixaria segmentos em estado parcial
+    JobType.INGEST: 1,  # repetir transcrição custa caro e costuma falhar igual
+    JobType.SCORE: 1,  # retry no meio do funil deixaria estado parcial
     JobType.RENDER_CLIP: 2,
 }
 
 ACTIVE_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
 
-# Acordado a cada enqueue, para o worker não esperar o próximo ciclo de polling.
 job_available = threading.Event()
 
 
@@ -116,8 +111,6 @@ def mark_failed_or_retry(db: Session, job: Job, error: str) -> None:
 
 
 def recover_interrupted(db: Session) -> int:
-    """Chamado na subida do worker: tudo que estava RUNNING é de um processo
-    que morreu no meio."""
     interrupted = db.scalars(select(Job).where(Job.status == JobStatus.RUNNING)).all()
     for job in interrupted:
         mark_failed_or_retry(db, job, "Interrompido: o app foi fechado durante o processamento")

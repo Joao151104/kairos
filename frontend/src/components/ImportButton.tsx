@@ -7,7 +7,6 @@ import { Button } from "./ui";
 
 export const VIDEO_ACCEPT = ".mp4,.mov,video/mp4,video/quicktime";
 
-/** Hook compartilhado entre o botão do topo e a área de soltar da biblioteca. */
 export function useVideoImport() {
   const system = useSystem();
   const importVideo = useImportVideo();

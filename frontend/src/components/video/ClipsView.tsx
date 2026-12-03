@@ -67,8 +67,7 @@ export function ClipsView({ video, segments, jobs }: { video: VideoDetail; segme
   );
 }
 
-/** Prévia vertical: o vídeo original em "object-cover" num quadro 9:16, com título
- * e ranking por cima — dá a ideia do Reels antes de renderizar. */
+// prévia do Reels: o vídeo original em object-cover num quadro 9:16
 function ClipCard({
   video,
   clip,
@@ -141,8 +140,6 @@ function ClipCard({
   );
 }
 
-/** Linha do tempo da pregação inteira: onde estão os cortes escolhidos e os
- * finalistas que o Claude deixou de fora. */
 function SermonMap({
   duration,
   clips,

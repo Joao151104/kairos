@@ -1,10 +1,5 @@
-"""Legenda "palavra a palavra" (estilo Reels/Shorts) a partir dos timestamps
-por palavra da transcrição.
-
-Lógica pura, sem I/O: agrupa as palavras do trecho em "páginas" curtas (o que
-aparece na tela de uma vez) e responde, para um instante t do clipe, qual
-página está visível e qual palavra dela está sendo falada — é isso que o
-renderer (app/pipeline/render.py) usa para destacar a palavra ativa.
+"""Legenda palavra a palavra: agrupa as palavras em páginas e diz qual página
+e qual palavra estão ativas em cada instante.
 """
 
 from dataclasses import dataclass
@@ -12,14 +7,14 @@ from dataclasses import dataclass
 from app.pipeline.clip_export import words_in_range
 
 SENTENCE_END = (".", "!", "?", "…")
-GAP_BREAK_SECONDS = 0.6  # pausa que força quebra de página (respiro natural da fala)
-HOLD_AFTER_LAST_WORD = 0.6  # quanto a última página fica na tela depois da última palavra
+GAP_BREAK_SECONDS = 0.6
+HOLD_AFTER_LAST_WORD = 0.6
 
 
 @dataclass(frozen=True)
 class CaptionWord:
     text: str
-    start: float  # relativo ao início do clipe
+    start: float
     end: float
 
 
@@ -48,14 +43,8 @@ def build_caption_pages(
     gap_break: float = GAP_BREAK_SECONDS,
     always_visible: bool = False,
 ) -> list[CaptionPage]:
-    """Agrupa as palavras de [start_time, end_time) em páginas de até
-    `max_words` palavras / `max_chars` caracteres. Quebra também em pausa
-    longa e em fim de frase. Tempos ficam relativos ao início do clipe e
-    presos a [0, duração].
-
-    Com `always_visible`, nunca há quadro sem legenda: a primeira página já
-    aparece no início do clipe e cada página fica até a próxima entrar (a
-    última, até o fim do clipe)."""
+    """Tempos relativos ao início do clipe. Com `always_visible` a legenda
+    nunca some: cada página fica até a próxima entrar."""
     duration = end_time - start_time
     relevant = [w for w in words_in_range(words, start_time, end_time) if _clean(w["word"])]
 
@@ -90,16 +79,14 @@ def build_caption_pages(
             continue
         page_start = group[0].start
         natural_end = min(group[-1].end + HOLD_AFTER_LAST_WORD, duration)
-        # A página só some quando a próxima entra (sem "piscar" entre páginas),
-        # mas não fica pendurada durante uma pausa longa.
+        # fica até a próxima página, mas não durante uma pausa longa
         page_end = min(groups[i + 1][0].start, natural_end) if i + 1 < len(groups) else natural_end
         pages.append(CaptionPage(words=tuple(group), start=page_start, end=max(page_end, group[-1].end)))
     return pages
 
 
 def active_caption(pages: list[CaptionPage], t: float) -> tuple[int, int] | None:
-    """(índice da página, índice da palavra ativa) no instante t, ou None se
-    nenhuma página está visível. A palavra ativa é a última que já começou."""
+    # a palavra ativa é a última que já começou
     for page_index, page in enumerate(pages):
         if page.start <= t < page.end:
             word_index = 0

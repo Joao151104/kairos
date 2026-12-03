@@ -1,6 +1,4 @@
-"""Ambiente isolado para os testes: banco SQLite e storage temporários,
-worker de jobs desligado (a fila é processada de forma síncrona com
-`process_available`) e as migrations reais do Alembic aplicadas na subida."""
+"""Banco e storage temporários, worker desligado e migrations reais."""
 
 import os
 import tempfile
@@ -22,7 +20,7 @@ from app.models import Job, Segment, Transcript, Video  # noqa: E402
 
 @pytest.fixture(scope="session")
 def client():
-    with TestClient(app) as test_client:  # dispara o lifespan → migrations
+    with TestClient(app) as test_client:
         yield test_client
 
 

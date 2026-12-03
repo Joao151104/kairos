@@ -1,19 +1,10 @@
-"""Orquestrador do funil hierárquico de seleção de clips.
+"""Funil de seleção dos cortes.
 
-    ~300 PENDING_SCORING
-      -> basic_filters.py       (etapa 2) -> ~150   FILTERED_OUT / sobrevive
-      -> local_scoring.py       (etapa 3) -> ~60    DISCARDED / sobrevive
-      -> diversity.py           (etapa 4) -> ~30    DISCARDED / SENT_TO_CLAUDE
-      -> claude_ranking.py      (etapa 6) -> 5      SELECTED / DISCARDED
+    ~300 -> basic_filters -> ~150 -> local_scoring -> ~60
+         -> diversity -> ~30 -> claude_ranking -> 5
 
-Cada etapa é local e barata (sem LLM) até a última, onde o Claude vê só os
-candidatos já filtrados/pontuados/diversificados e faz UMA chamada
-comparativa. `rejection_reason` registra em que etapa e por quê cada segmento
-saiu, para calibração posterior (ver app/config.py para os parâmetros
-ajustáveis de cada etapa). Ao final, as contagens de cada etapa são gravadas
-em `video.selection_funnel` (ver item 9 do pedido original).
-
-Também é o orquestrador do endpoint POST /videos/{id}/score.
+Cada segmento descartado guarda o motivo em `rejection_reason`, e as contagens
+vão para `video.selection_funnel`.
 """
 
 import logging
@@ -36,9 +27,7 @@ from app.pipeline.score_audio import score_segment_audio
 
 logger = logging.getLogger(__name__)
 
-# Chamadas simultâneas ao scoring de áudio local (I/O-bound: cada uma lê uma
-# janela do WAV via librosa, não CPU) — não tem custo de rede/rate limit
-# então pode ser mais alto que a concorrência do Claude.
+# leitura do WAV é I/O, então dá para usar mais threads que no Claude
 LOCAL_SCORING_CONCURRENCY = 8
 
 
@@ -58,10 +47,6 @@ def _mark_with_reasons(rejected: list[tuple[Segment, str]], status: SegmentStatu
 def _compute_local_scores(
     segments: list[Segment], *, transcript_words: list[dict] | None, audio_path: Path | None, settings
 ) -> None:
-    """Preenche local_score/local_score_breakdown/score_audio em cada segmento
-    (in-place). Paraleliza a etapa I/O-bound (leitura de janela de áudio via
-    librosa); o cálculo do score em si é puro/rápido e roda na thread que
-    consome o resultado, como em score_and_rank_video antes desta mudança."""
 
     def _score_audio(segment_id: uuid.UUID, start_time: float, end_time: float) -> float | None:
         if audio_path is None:
@@ -72,9 +57,7 @@ def _compute_local_scores(
             logger.exception("audio_scoring_failed", extra={"segment_id": str(segment_id)})
             return None
 
-    # Extrai os valores primitivos na thread principal (dona da Session) antes
-    # de paralelizar — acessar atributos ORM de dentro das worker threads pode
-    # disparar lazy-load concorrente na mesma Session, que não é thread-safe.
+    # lê os atributos aqui: a Session não é thread-safe
     segment_windows = [(segment, segment.id, segment.start_time, segment.end_time) for segment in segments]
 
     with ThreadPoolExecutor(max_workers=LOCAL_SCORING_CONCURRENCY) as executor:
@@ -120,7 +103,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     transcript_words = transcript.words if transcript is not None else None
     audio_path = Path(video.audio_path) if video.audio_path else None
 
-    # --- Etapa 2: filtros básicos locais (300 -> ~150) ---
+    # filtros básicos
     with track_step(video, "basic_filters", logger, segment_count=total_segments):
         survivors, rejected = apply_basic_filters(
             pending,
@@ -134,7 +117,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     db.commit()
     after_basic_filters = len(survivors)
 
-    # --- Etapa 3: local scoring (~150 -> ~60), com dedup de sobreposição de tempo ---
+    # score local + dedup por sobreposição
     with track_step(video, "local_scoring", logger, segment_count=after_basic_filters):
         _compute_local_scores(survivors, transcript_words=transcript_words, audio_path=audio_path, settings=settings)
 
@@ -148,7 +131,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     db.commit()
     after_local_scoring = len(local_scored)
 
-    # --- Etapa 4: diversidade via embeddings + MMR (~60 -> ~30) ---
+    # diversidade
     with track_step(video, "diversity_selection", logger, segment_count=after_local_scoring):
         diverse, redundant_rejected = select_diverse(
             local_scored,
@@ -162,7 +145,7 @@ def score_and_rank_video(video_id: uuid.UUID, db: Session) -> None:
     db.commit()
     after_diversity = len(diverse)
 
-    # --- Etapa 6: chamada comparativa única ao Claude (~30 -> 5) ---
+    # Claude
     id_map = {i + 1: segment for i, segment in enumerate(diverse)}
     candidate_payloads = [
         {"id": seq_id, "start": segment.start_time, "end": segment.end_time, "text": segment.text}

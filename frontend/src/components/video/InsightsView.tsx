@@ -18,7 +18,7 @@ export function InsightsView({ video }: { video: VideoDetail }) {
   const speed = video.duration_seconds && totalMs ? (video.duration_seconds * 1000) / totalMs : null;
   const llm = metrics?.llm;
 
-  // Motivos com id ("redundant_with:<uuid>") já chegam agrupados; aqui junta os que viram o mesmo rótulo.
+  // junta motivos diferentes que viram o mesmo rótulo
   const reasons = new Map<string, number>();
   for (const [key, count] of Object.entries(rejection_reasons)) {
     const label = rejectionLabel(key);

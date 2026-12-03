@@ -23,9 +23,7 @@ def test_cosine_similarity_matrix_orthogonal_vectors():
 
 
 def test_select_diverse_indices_prefers_diversity_over_near_duplicate():
-    # 0 e 1 são quase idênticos (alta qualidade); 2 é diferente (qualidade um
-    # pouco menor). Com diversidade ativa, esperamos 0 (melhor) e 2 (diferente)
-    # — não 0 e 1 (redundantes).
+    # 0 e 1 são quase iguais; com diversidade, o esperado é 0 e 2
     quality = [0.95, 0.93, 0.85]
     similarity = np.array(
         [

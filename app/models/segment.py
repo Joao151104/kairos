@@ -14,9 +14,9 @@ if TYPE_CHECKING:
 
 class SegmentStatus(str, enum.Enum):
     PENDING_SCORING = "pending_scoring"
-    FILTERED_OUT = "filtered_out"  # removido pelos filtros básicos locais (etapa 300->150)
-    SENT_TO_CLAUDE = "sent_to_claude"  # sobreviveu até os ~30 candidatos finais
-    SCORED = "scored"  # legado, não gerado mais pelo pipeline atual
+    FILTERED_OUT = "filtered_out"
+    SENT_TO_CLAUDE = "sent_to_claude"
+    SCORED = "scored"  # legado
     SELECTED = "selected"
     DISCARDED = "discarded"
     SCORING_FAILED = "scoring_failed"
@@ -36,16 +36,12 @@ class Segment(Base):
     score_audio: Mapped[float | None] = mapped_column(Float, nullable=True)
     score_final: Mapped[float | None] = mapped_column(Float, nullable=True)
 
-    # Etapa 3 (local scoring): score 0-1 calculado localmente, sem LLM.
     local_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     local_score_breakdown: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
-    # Por que o segmento foi descartado em alguma etapa do funil (qualquer uma) —
-    # ver app/pipeline/rank.py para os valores possíveis. Usado só para
-    # observabilidade/calibração, nunca para lógica.
+    # só para mostrar na tela, nenhuma lógica depende disso
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # Etapa 6 (Claude comparativo): preenchido só para os ~30 SENT_TO_CLAUDE.
     claude_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
     claude_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     claude_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

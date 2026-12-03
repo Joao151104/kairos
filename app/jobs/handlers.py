@@ -1,9 +1,4 @@
-"""Implementação de cada tipo de job. Assinatura comum:
-
-    handler(db, job, report_progress) -> dict | None   (vira job.result)
-
-Exceções viram falha/retry do job (ver app/jobs/worker.py).
-"""
+"""Handlers dos jobs: handler(db, job, report_progress) -> dict | None."""
 
 import logging
 import uuid
@@ -27,7 +22,6 @@ ProgressFn = Callable[[float], None]
 
 
 def handle_ingest(db: Session, job: Job, report_progress: ProgressFn) -> None:
-    # O progresso da transcrição já é publicado em video.transcription_progress.
     run_ingestion_and_transcription(job.video_id, db)
 
 

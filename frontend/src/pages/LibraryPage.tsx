@@ -194,7 +194,7 @@ function EmptyLibrary() {
         Encontre o <span className="text-brand">momento certo</span> da pregação.
       </h1>
       <p className="mx-auto mt-4 max-w-xl text-zinc-400">
-        Envie a gravação do culto e o Kairos devolve os trechos com mais potencial para Reels e Shorts — já
+        Envie a gravação do culto e o Kairos devolve os trechos com mais potencial para Reels e Shorts, já
         recortados na vertical e legendados.
       </p>
       <div className="mt-10">

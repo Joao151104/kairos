@@ -1,4 +1,4 @@
-"""Composição do corte vertical (fundo desfocado) e estilo da legenda — sem ffmpeg."""
+"""Layout do corte vertical e estilo da legenda, sem ffmpeg."""
 
 import numpy as np
 
