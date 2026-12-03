@@ -1,9 +1,10 @@
 import { FolderOpen, Upload } from "lucide-react";
 import { useRef } from "react";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { useImportVideo, useSystem } from "../api/hooks";
-import { useToast } from "./Toaster";
-import { Button } from "./ui";
+import { Spinner } from "./common";
 
 export const VIDEO_ACCEPT = ".mp4,.mov,video/mp4,video/quicktime";
 
@@ -11,7 +12,6 @@ export function useVideoImport() {
   const system = useSystem();
   const importVideo = useImportVideo();
   const navigate = useNavigate();
-  const toast = useToast();
   const nativePicker = system.data?.native_picker ?? false;
 
   const start = (source: { kind: "picker" } | { kind: "upload"; file: File }) =>
@@ -28,16 +28,18 @@ export function ImportButton() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const label =
-    uploadProgress !== null ? (uploadProgress >= 1 ? "Finalizando…" : `Enviando ${Math.round(uploadProgress * 100)}%`) : pending ? "Abrindo…" : "Nova pregação";
+    uploadProgress !== null
+      ? uploadProgress >= 1
+        ? "Finalizando…"
+        : `Enviando ${Math.round(uploadProgress * 100)}%`
+      : pending
+        ? "Abrindo…"
+        : "Adicionar pregação";
 
   return (
     <>
-      <Button
-        variant="primary"
-        loading={pending}
-        icon={nativePicker ? <FolderOpen className="size-4" /> : <Upload className="size-4" />}
-        onClick={() => (nativePicker ? start({ kind: "picker" }) : inputRef.current?.click())}
-      >
+      <Button disabled={pending} onClick={() => (nativePicker ? start({ kind: "picker" }) : inputRef.current?.click())}>
+        {pending ? <Spinner /> : nativePicker ? <FolderOpen /> : <Upload />}
         {label}
       </Button>
       <input

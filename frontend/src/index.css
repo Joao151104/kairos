@@ -1,14 +1,40 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
 
 @theme {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-brand: #ffd400;
-  --color-brand-hover: #ffe14d;
-  --color-brand-ink: #17130a;
-
   --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
-  --animate-in: enter 0.18s ease-out;
 
   @keyframes indeterminate {
     0% {
@@ -18,29 +44,41 @@
       left: 100%;
     }
   }
+}
 
-  @keyframes enter {
-    from {
-      opacity: 0;
-      transform: translateY(4px) scale(0.98);
-    }
-  }
+/* Só tema escuro. Azul como cor de destaque, o resto neutro. */
+:root {
+  color-scheme: dark;
+  --radius: 0.5rem;
+  --background: oklch(0.141 0.004 286);
+  --foreground: oklch(0.967 0.001 286);
+  --card: oklch(0.172 0.004 286);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.19 0.005 286);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.623 0.214 259.8);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.235 0.006 286);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.21 0.006 286);
+  --muted-foreground: oklch(0.65 0.012 286);
+  --accent: oklch(0.235 0.006 286);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.65 0.2 25);
+  --success: oklch(0.72 0.15 155);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.623 0.214 259.8 / 60%);
 }
 
 @layer base {
-  html {
-    color-scheme: dark;
+  * {
+    @apply border-border outline-ring/50;
   }
-
   body {
-    @apply min-h-dvh bg-zinc-950 font-sans text-zinc-100 antialiased;
-    background-image:
-      radial-gradient(60rem 30rem at 10% -10%, rgb(255 212 0 / 0.07), transparent 60%),
-      radial-gradient(50rem 30rem at 110% 10%, rgb(56 189 248 / 0.05), transparent 60%);
-    background-attachment: fixed;
+    @apply min-h-dvh bg-background font-sans text-foreground antialiased;
   }
-
   ::selection {
-    @apply bg-brand text-brand-ink;
+    @apply bg-primary/40;
   }
 }

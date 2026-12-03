@@ -19,7 +19,9 @@ export function formatDuration(ms: number | null | undefined): string {
 }
 
 export function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  // a API grava em UTC sem fuso no texto; sem o Z o navegador leria como hora local
+  const utc = /Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`;
+  return new Date(utc).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
 export function formatUsd(value: number | null | undefined): string {

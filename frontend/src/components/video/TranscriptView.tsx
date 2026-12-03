@@ -4,7 +4,9 @@ import { useTranscript } from "../../api/hooks";
 import type { VideoDetail } from "../../api/types";
 import { formatInt, formatTime } from "../../lib/format";
 import { paragraphsFromWords } from "../../lib/pipeline";
-import { Card } from "../ui";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function TranscriptView({ video }: { video: VideoDetail }) {
   const transcript = useTranscript(video.id, true);
@@ -17,49 +19,49 @@ export function TranscriptView({ video }: { video: VideoDetail }) {
   );
   const visible = deferredQuery ? paragraphs.filter((p) => p.text.toLowerCase().includes(deferredQuery)) : paragraphs;
 
-  if (transcript.isPending) return <div className="h-80 animate-pulse rounded-2xl bg-white/[.04]" />;
-  if (transcript.isError) return <p className="text-sm text-red-300">{transcript.error.message}</p>;
+  if (transcript.isPending) return <Skeleton className="h-80 w-full" />;
+  if (transcript.isError) return <p className="text-sm text-destructive">{transcript.error.message}</p>;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
-      <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-        <label className="flex h-10 items-center gap-2 rounded-xl bg-white/[.04] px-3 ring-1 ring-white/[.08] focus-within:ring-brand/50">
-          <Search className="size-4 text-zinc-500" />
-          <input
+    <div className="grid gap-6 lg:grid-cols-[15rem_1fr]">
+      <aside className="space-y-3 lg:sticky lg:top-20 lg:self-start">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar na pregação"
-            className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-600"
+            className="pl-8"
           />
-        </label>
-        <Card className="space-y-1 p-4 text-xs text-zinc-500">
+        </div>
+        <Card size="sm" className="gap-1 px-3 text-xs text-muted-foreground">
           <p>
-            <span className="text-zinc-300">{formatInt(transcript.data.words.length)}</span> palavras com timestamp
+            <span className="text-foreground">{formatInt(transcript.data.words.length)}</span> palavras
           </p>
           <p>
-            Modelo <span className="text-zinc-300">{transcript.data.model_used.split("/").pop()}</span>
+            Modelo <span className="text-foreground">{transcript.data.model_used.split("/").pop()}</span>
           </p>
           <p>
-            Idioma <span className="text-zinc-300">{transcript.data.language}</span>
+            Idioma <span className="text-foreground">{transcript.data.language}</span>
           </p>
           {deferredQuery && (
-            <p className="pt-2 text-brand">
+            <p className="pt-1 text-primary">
               {visible.length} {visible.length === 1 ? "parágrafo encontrado" : "parágrafos encontrados"}
             </p>
           )}
         </Card>
       </aside>
 
-      <div className="space-y-5">
+      <div className="space-y-4">
         {visible.map((p) => (
-          <div key={p.start} className="grid grid-cols-[3.5rem_1fr] gap-4">
-            <span className="pt-0.5 font-mono text-xs tabular-nums text-zinc-600">{formatTime(p.start)}</span>
-            <p className="leading-relaxed text-zinc-300">
+          <div key={p.start} className="grid grid-cols-[3rem_1fr] gap-4">
+            <span className="pt-0.5 font-mono text-xs tabular-nums text-muted-foreground">{formatTime(p.start)}</span>
+            <p className="text-sm leading-relaxed">
               <Highlight text={p.text} query={deferredQuery} />
             </p>
           </div>
         ))}
-        {visible.length === 0 && <p className="text-sm text-zinc-500">Nada encontrado.</p>}
+        {visible.length === 0 && <p className="text-sm text-muted-foreground">Nada encontrado.</p>}
       </div>
     </div>
   );
@@ -81,7 +83,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
         typeof part === "string" ? (
           part
         ) : (
-          <mark key={i} className="rounded bg-brand/25 px-0.5 text-white">
+          <mark key={i} className="rounded-sm bg-primary/30 px-0.5 text-foreground">
             {part.match}
           </mark>
         ),

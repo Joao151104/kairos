@@ -1,13 +1,13 @@
 import { Link } from "react-router";
-import { Button } from "../components/ui";
+import { Button } from "@/components/ui/button";
 
 export function NotFoundPage({ message = "Página não encontrada." }: { message?: string }) {
   return (
     <div className="py-24 text-center">
-      <p className="text-zinc-400">{message}</p>
-      <Link to="/" className="mt-6 inline-block">
-        <Button>Voltar para a biblioteca</Button>
-      </Link>
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Button asChild variant="outline" className="mt-6">
+        <Link to="/">Voltar para a biblioteca</Link>
+      </Button>
     </div>
   );
 }

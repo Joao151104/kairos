@@ -1,10 +1,14 @@
-import { ArrowLeft, RotateCcw, TriangleAlert } from "lucide-react";
+import { ChevronRight, RotateCcw, TriangleAlert } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError } from "../api/client";
 import { useAutoDownload, useJobs, useRetryIngest, useSegments, useVideo, useVideoEvents } from "../api/hooks";
 import type { VideoDetail } from "../api/types";
-import { useToast } from "../components/Toaster";
-import { Badge, Button, Card, cx } from "../components/ui";
+import { Spinner, StatusBadge } from "../components/common";
 import { CandidatesView } from "../components/video/CandidatesView";
 import { ClipsView } from "../components/video/ClipsView";
 import { InsightsView } from "../components/video/InsightsView";
@@ -31,7 +35,14 @@ export function VideoPage() {
   const live = useVideoEvents(videoId);
   const video = useVideo(videoId, { live });
 
-  if (video.isPending) return <div className="h-96 animate-pulse rounded-2xl bg-white/[.04]" />;
+  if (video.isPending) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-8 w-80" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
   if (video.isError) {
     const notFound = video.error instanceof ApiError && video.error.status === 404;
     return <NotFoundPage message={notFound ? "Esse vídeo não existe mais." : video.error.message} />;
@@ -60,7 +71,7 @@ function Workspace({ video, live }: { video: VideoDetail; live: boolean }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("tab") as Tab | null;
   const tab: Tab | undefined = requested && tabs.includes(requested) ? requested : tabs[0];
-  const setTab = (next: Tab) =>
+  const setTab = (next: string) =>
     setParams(
       (prev) => {
         prev.set("tab", next);
@@ -70,9 +81,9 @@ function Workspace({ video, live }: { video: VideoDetail; live: boolean }) {
     );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <Header video={video} phase={phase} />
-      <PipelineSteps video={video} phase={phase} />
+      <PipelineSteps phase={phase} />
 
       {phase === "processing" && <ProcessingPanel video={video} />}
       {phase === "failed" && <IngestFailed video={video} />}
@@ -81,29 +92,27 @@ function Workspace({ video, live }: { video: VideoDetail; live: boolean }) {
       )}
 
       {tab && (
-        <section>
-          <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-white/[.06]" role="tablist">
+        <Tabs value={tab} onValueChange={setTab} className="gap-6">
+          <TabsList variant="line" className="w-full justify-start border-b">
             {tabs.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={t === tab}
-                onClick={() => setTab(t)}
-                className={cx(
-                  "-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition",
-                  t === tab ? "border-brand text-white" : "border-transparent text-zinc-500 hover:text-zinc-300",
-                )}
-              >
+              <TabsTrigger key={t} value={t} className="flex-none px-3">
                 {TAB_LABEL[t]}
-              </button>
+              </TabsTrigger>
             ))}
-          </nav>
-          {tab === "clips" && <ClipsView video={video} segments={segments} jobs={jobs.data ?? []} />}
-          {tab === "insights" && <InsightsView video={video} />}
-          {tab === "transcript" && <TranscriptView video={video} />}
-          {tab === "candidates" && <CandidatesView segments={segments} />}
-        </section>
+          </TabsList>
+          <TabsContent value="clips">
+            <ClipsView video={video} segments={segments} jobs={jobs.data ?? []} />
+          </TabsContent>
+          <TabsContent value="insights">
+            <InsightsView video={video} />
+          </TabsContent>
+          <TabsContent value="transcript">
+            <TranscriptView video={video} />
+          </TabsContent>
+          <TabsContent value="candidates">
+            <CandidatesView segments={segments} />
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );
@@ -111,21 +120,21 @@ function Workspace({ video, live }: { video: VideoDetail; live: boolean }) {
 
 function IngestFailed({ video }: { video: VideoDetail }) {
   const retry = useRetryIngest(video.id);
-  const toast = useToast();
   return (
-    <Card className="flex flex-col gap-4 p-5 ring-red-400/30 sm:flex-row sm:items-center">
-      <TriangleAlert className="size-5 shrink-0 text-red-400" />
+    <Card className="flex-row items-start gap-3 border-destructive/40 px-4">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-white">A transcrição falhou</p>
-        <p className="mt-1 break-words text-sm text-zinc-400">{video.error_message ?? "Erro desconhecido."}</p>
+        <p className="font-medium">A transcrição falhou</p>
+        <p className="mt-1 break-words text-muted-foreground">{video.error_message ?? "Erro desconhecido."}</p>
       </div>
       <Button
-        icon={<RotateCcw className="size-4" />}
-        loading={retry.isPending}
+        variant="outline"
+        disabled={retry.isPending}
         onClick={() =>
           retry.mutate(undefined, { onError: (err) => toast.error(`Não foi possível reprocessar: ${err.message}`) })
         }
       >
+        {retry.isPending ? <Spinner /> : <RotateCcw />}
         Tentar de novo
       </Button>
     </Card>
@@ -140,26 +149,29 @@ function Header({ video, phase }: { video: VideoDetail; phase: Phase }) {
   ].filter(Boolean);
 
   return (
-    <div>
-      <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 transition hover:text-zinc-300">
-        <ArrowLeft className="size-4" /> Biblioteca
-      </Link>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-          {video.filename}
-        </h1>
-        <Badge
-          tone={phase === "failed" ? "danger" : phase === "done" ? "success" : "info"}
-          pulse={phase === "processing" || phase === "selecting"}
+    <div className="space-y-2">
+      <nav className="flex items-center gap-1 text-sm text-muted-foreground">
+        <Link to="/" className="transition-colors hover:text-foreground">
+          Pregações
+        </Link>
+        <ChevronRight className="size-3.5" />
+        <span className="truncate">{video.filename}</span>
+      </nav>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="min-w-0 truncate text-xl font-semibold">{video.filename}</h1>
+        <StatusBadge
+          tone={
+            phase === "failed" ? "danger" : phase === "done" ? "success" : phase === "ready" || phase === "pending" ? "neutral" : "running"
+          }
         >
           {phase === "done"
             ? "Cortes prontos"
             : phase === "selecting"
               ? "Escolhendo cortes"
               : VIDEO_STATUS_LABEL[video.status]}
-        </Badge>
+        </StatusBadge>
       </div>
-      <p className="mt-1.5 text-sm text-zinc-500">{meta.join(" · ")}</p>
+      <p className="text-sm text-muted-foreground">{meta.join(" · ")}</p>
     </div>
   );
 }

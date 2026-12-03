@@ -154,7 +154,7 @@ O front sempre chama `/api/*`; quem repassa para o FastAPI é o Vite (em dev) ou
 - **Tempo real:** Server-Sent Events alimentam direto o cache do TanStack Query (com fallback para polling).
 - **Transcrição por plataforma:** `mlx-whisper` (Metal) no Apple Silicon e `faster-whisper` (CPU/CUDA) no resto — o `requirements.txt` escolhe sozinho.
 - **Upload de vários GB:** o arquivo vai cru no corpo da requisição e é gravado em disco enquanto chega, sem multipart.
-- **Frontend:** React 19, TypeScript, Vite, Tailwind 4 e TanStack Query.
+- **Frontend:** React 19, TypeScript, Vite, Tailwind 4, shadcn/ui (Radix) e TanStack Query.
 
 </details>
 
